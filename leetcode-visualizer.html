@@ -1620,9 +1620,87 @@ class PyTuple {
   constructor(values){ this.id = nextId(); this.values = values; }
 }
 
+function createTreeNode(val=0, left=null, right=null, klass=null){
+  const obj = new PyObject(klass || TREE_NODE_CLASS);
+  obj.attrs.set('val', val);
+  obj.attrs.set('left', left);
+  obj.attrs.set('right', right);
+  return obj;
+}
+
+function createListNode(val=0, next=null, klass=null){
+  const obj = new PyObject(klass || LIST_NODE_CLASS);
+  obj.attrs.set('val', val);
+  obj.attrs.set('next', next);
+  return obj;
+}
+
+const TREE_NODE_CLASS = new PyClass('TreeNode', [], new Map([
+  ['__init__', new NativeFunction('__init__', (args) => {
+    const self = args[0];
+    const val = args.length > 1 && args[1] !== undefined ? args[1] : 0;
+    const left = args.length > 2 && args[2] !== undefined ? args[2] : null;
+    const right = args.length > 3 && args[3] !== undefined ? args[3] : null;
+    self.attrs.set('val', val);
+    self.attrs.set('left', left);
+    self.attrs.set('right', right);
+    return null;
+  })]
+]));
+
+const LIST_NODE_CLASS = new PyClass('ListNode', [], new Map([
+  ['__init__', new NativeFunction('__init__', (args) => {
+    const self = args[0];
+    const val = args.length > 1 && args[1] !== undefined ? args[1] : 0;
+    const next = args.length > 2 && args[2] !== undefined ? args[2] : null;
+    self.attrs.set('val', val);
+    self.attrs.set('next', next);
+    return null;
+  })]
+]));
+
+function buildTree(values, treeClass=null){
+  if (!values) return null;
+  let rawList;
+  if (values instanceof PyList) rawList = values.values;
+  else if (Array.isArray(values)) rawList = values;
+  else return null;
+
+  if (rawList.length === 0 || rawList[0] === null || rawList[0] === undefined) return null;
+
+  const root = createTreeNode(rawList[0], null, null, treeClass);
+  const queue = [root];
+  let i = 1;
+  while (queue.length > 0 && i < rawList.length){
+    const curr = queue.shift();
+    if (i < rawList.length){
+      const leftVal = rawList[i++];
+      if (leftVal !== null && leftVal !== undefined){
+        const leftNode = createTreeNode(leftVal, null, null, treeClass);
+        curr.attrs.set('left', leftNode);
+        queue.push(leftNode);
+      } else {
+        curr.attrs.set('left', null);
+      }
+    }
+    if (i < rawList.length){
+      const rightVal = rawList[i++];
+      if (rightVal !== null && rightVal !== undefined){
+        const rightNode = createTreeNode(rightVal, null, null, treeClass);
+        curr.attrs.set('right', rightNode);
+        queue.push(rightNode);
+      } else {
+        curr.attrs.set('right', null);
+      }
+    }
+  }
+  return root;
+}
+
 const exportObj = {
   nextId, resetIdCounter, NONE, PyError, BreakSignal, ContinueSignal, ReturnSignal,
-  PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple, formatKeyErr
+  PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple, formatKeyErr,
+  TREE_NODE_CLASS, LIST_NODE_CLASS, createTreeNode, createListNode, buildTree
 };
 if (typeof module !== 'undefined') module.exports = exportObj;
 else window.PyRuntime = exportObj;
@@ -1635,7 +1713,8 @@ else window.PyRuntime = exportObj;
 /* ===================== TREE-WALKING INTERPRETER ===================== */
 const RT = typeof require !== 'undefined' ? require('./runtime.js') : window.PyRuntime;
 const { nextId, resetIdCounter, PyError, BreakSignal, ContinueSignal, ReturnSignal,
-        PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple } = RT;
+        PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple,
+        TREE_NODE_CLASS, LIST_NODE_CLASS, buildTree } = RT;
 
 class Env {
   constructor(parent, kind='block'){
@@ -1824,6 +1903,15 @@ class Interpreter {
     this.startTime = Date.now();
     this.timeBudgetMs = opts.maxMs || 4000;
     this.declaredGlobalsPerFunc = new WeakMap();
+    // Default LeetCode classes and helpers available in global scope
+    this.globals.setLocal('TreeNode', TREE_NODE_CLASS);
+    this.globals.setLocal('ListNode', LIST_NODE_CLASS);
+    this.classes.set('TreeNode', TREE_NODE_CLASS);
+    this.classes.set('ListNode', LIST_NODE_CLASS);
+    this.globals.setLocal('build_tree', new NativeFunction('build_tree', (args, kwargs, interp) => {
+      const treeCls = interp.globals.vars.get('TreeNode') || TREE_NODE_CLASS;
+      return buildTree(args[0], treeCls);
+    }));
   }
 
   checkBudget(line){
@@ -1873,7 +1961,13 @@ class Interpreter {
         return;
       }
       case 'Assign': {
-        const val = yield* this.evalExpr(stmt.value, env);
+        let val = yield* this.evalExpr(stmt.value, env);
+        if (stmt.targets.length === 1 && stmt.targets[0].type === 'Name' &&
+            ['root', 'root1', 'root2', 'subroot', 'tree'].includes(stmt.targets[0].id.toLowerCase()) &&
+            (val instanceof PyList || Array.isArray(val))){
+          const treeCls = this.globals.vars.get('TreeNode') || this.classes.get('TreeNode') || TREE_NODE_CLASS;
+          val = buildTree(val, treeCls);
+        }
         for (const target of stmt.targets){
           yield* this.assignTo(target, val, env);
         }
@@ -2136,6 +2230,9 @@ class Interpreter {
         if (env.has(node.id)) return env.get(node.id);
         if (BUILTINS[node.id]) return BUILTINS[node.id];
         if (node.id === 'math') return MATH_MODULE;
+        if (node.id === 'null') return null;
+        if (node.id === 'true') return true;
+        if (node.id === 'false') return false;
         throw new PyError('NameError', `name '${node.id}' is not defined`);
       }
       case 'Tuple': {
@@ -2404,11 +2501,15 @@ class Interpreter {
   }
 
   *callFunction(fn, args, kwargs, callLine, displayName){
+    if (fn instanceof NativeFunction){
+      return fn.fn(args, kwargs, this, callLine);
+    }
     if (this.callStack.length >= this.callDepthLimit){
       throw new PyError('RecursionError', 'maximum recursion depth exceeded');
     }
     const fnEnv = new Env(fn.closureEnv, 'function');
-    bindParams(fn.params, args, kwargs, fnEnv);
+    const treeCls = this.globals.vars.get('TreeNode') || this.classes.get('TreeNode') || TREE_NODE_CLASS;
+    bindParams(fn.params, args, kwargs, fnEnv, treeCls);
     this.callStack.push({ name: displayName || fn.name, line: fn.body.length? fn.body[0].line : callLine, env: fnEnv });
     this.emit('CALL', callLine, `${displayName || fn.name}(${args.map(shortVal).join(', ')})`, { callName: displayName||fn.name });
     try {
@@ -2546,7 +2647,23 @@ function callSync(interp, fn, args){
   return res.value;
 }
 
-function bindParams(params, args, kwargs, env){
+function isTreeNodeParam(p, allParams){
+  if (!p) return false;
+  const ann = (p.annotation || '').toLowerCase();
+  if (ann.includes('treenode')) return true;
+  const n = (p.name || '').toLowerCase();
+  if (['root', 'root1', 'root2', 'subroot', 'tree'].includes(n)) return true;
+  if ((n === 'p' || n === 'q') && allParams && allParams.some(x => {
+    const xn = (x.name || '').toLowerCase();
+    const xann = (x.annotation || '').toLowerCase();
+    return xann.includes('treenode') || ['root', 'root1', 'root2', 'subroot'].includes(xn);
+  })) {
+    return true;
+  }
+  return false;
+}
+
+function bindParams(params, args, kwargs, env, treeClass=null){
   let ai = 0;
   for (const p of params){
     if (p.star === '*'){
@@ -2561,14 +2678,24 @@ function bindParams(params, args, kwargs, env){
       continue;
     }
     if (p.name === 'self' && ai < args.length){ env.setLocal('self', args[ai]); ai++; continue; }
-    if (kwargs.hasOwnProperty(p.name)){ env.setLocal(p.name, kwargs[p.name]); continue; }
-    if (ai < args.length){ env.setLocal(p.name, args[ai]); ai++; }
-    else if (p.default !== null && p.default !== undefined){
+    let val;
+    if (kwargs.hasOwnProperty(p.name)){
+      val = kwargs[p.name];
+    } else if (ai < args.length){
+      val = args[ai];
+      ai++;
+    } else if (p.default !== null && p.default !== undefined){
       // defaults may reference outer scope; evaluate synchronously (defaults are typically constants)
-      env.setLocal(p.name, evalConstDefault(p.default));
+      val = evalConstDefault(p.default);
     } else {
-      env.setLocal(p.name, null);
+      val = null;
     }
+
+    if (isTreeNodeParam(p, params) && (val instanceof PyList || Array.isArray(val))){
+      val = buildTree(val, treeClass || TREE_NODE_CLASS);
+    }
+
+    env.setLocal(p.name, val);
   }
 }
 function evalConstDefault(node){
@@ -3011,7 +3138,8 @@ const RT = typeof require !== 'undefined' ? require('./runtime.js') : window.PyR
 const IN = typeof require !== 'undefined' ? require('./interpreter.js') : window.PyInterp;
 const DET = typeof require !== 'undefined' ? require('./detector.js') : window.PyDetector;
 
-const { PyList, PyDict, PySet, PyObject, PyTuple, PyClass, PyError, resetIdCounter } = RT;
+const { PyList, PyDict, PySet, PyObject, PyTuple, PyClass, PyError, resetIdCounter,
+        TREE_NODE_CLASS, LIST_NODE_CLASS, buildTree, createTreeNode, createListNode } = RT;
 const { Interpreter, pyStr, shortVal, computeOutputLines } = IN;
 const { UsageTracker, classifyValue, objShape } = DET;
 
@@ -3093,10 +3221,13 @@ function looksLikeInvocationHappened(interp){
 }
 
 function findEntry(interp){
-  // Prefer a Solution class's primary method; else last top-level function defined.
+  // Prefer a Solution or Codec class's primary method; else last top-level function defined.
   let solClass = null;
   for (const [name, v] of interp.globals.vars){
-    if (v instanceof PyClass && name === 'Solution') solClass = v;
+    if (v instanceof PyClass){
+      if (name === 'Solution') { solClass = v; break; }
+      if (name === 'Codec') { solClass = v; }
+    }
   }
   if (solClass){
     let best = null, bestLen = -1;
@@ -3115,6 +3246,7 @@ function findEntry(interp){
   if (lastFn) return lastFn;
   for (const [name, v] of interp.globals.vars){
     if (v instanceof PyClass){
+      if (name === 'TreeNode' || name === 'ListNode') continue;
       for (const [mname, fn] of v.methods){
         if (mname === '__init__') continue;
         return { kind:'method', klass: v, fn, name: mname };
@@ -3127,10 +3259,13 @@ function findEntry(interp){
 function findClassShaped(interp, predicate){
   for (const [name, v] of interp.globals.vars){
     if (v instanceof PyClass){
+      if (name === 'TreeNode' && predicate(new Set(['left', 'right']))) return v;
+      if (name === 'ListNode' && predicate(new Set(['next']))) return v;
       const init = v.methods.get('__init__');
-      if (!init) continue;
+      if (!init || !Array.isArray(init.body)) continue;
       const assigned = new Set();
       (function scan(stmts){
+        if (!Array.isArray(stmts)) return;
         for (const s of stmts){
           if (s.type === 'Assign' && s.targets[0] && s.targets[0].type==='Attribute' && s.targets[0].obj.type==='Name' && s.targets[0].obj.id==='self'){
             assigned.add(s.targets[0].attr);
@@ -3144,8 +3279,8 @@ function findClassShaped(interp, predicate){
 }
 
 function synthArgs(interp, params){
-  const llClass = findClassShaped(interp, a => a.has('next'));
-  const treeClass = findClassShaped(interp, a => a.has('left') && a.has('right'));
+  const llClass = findClassShaped(interp, a => a.has('next')) || interp.globals.vars.get('ListNode') || LIST_NODE_CLASS;
+  const treeClass = findClassShaped(interp, a => a.has('left') && a.has('right')) || interp.globals.vars.get('TreeNode') || TREE_NODE_CLASS;
   const graphClass = findClassShaped(interp, a => a.has('neighbors'));
   const args = [];
   const notes = [];
@@ -3156,29 +3291,17 @@ function synthArgs(interp, params){
 
   function buildLinkedList(vals){
     if (!llClass) return new PyList(vals); // fallback
-    const init = llClass.methods.get('__init__');
-    let dummy = new PyObject(llClass);
-    // manual init: val=0, next=None default, then set .val/.next by field name matching common convention
-    dummy.attrs.set('val', 0); dummy.attrs.set('next', null);
+    let dummy = createListNode(0, null, llClass);
     let cur = dummy;
     for (const v of vals){
-      const node = new PyObject(llClass);
-      node.attrs.set('val', v); node.attrs.set('next', null);
+      const node = createListNode(v, null, llClass);
       cur.attrs.set('next', node);
       cur = node;
     }
     return dummy.attrs.get('next');
   }
-  function buildTree(vals){
-    if (!treeClass) return null;
-    const nodes = vals.map(v => v===null? null : (()=>{ const o=new PyObject(treeClass); o.attrs.set('val',v); o.attrs.set('left',null); o.attrs.set('right',null); return o; })());
-    for (let i=0;i<nodes.length;i++){
-      if (!nodes[i]) continue;
-      const li = 2*i+1, ri = 2*i+2;
-      if (li < nodes.length && nodes[li]) nodes[i].attrs.set('left', nodes[li]);
-      if (ri < nodes.length && nodes[ri]) nodes[i].attrs.set('right', nodes[ri]);
-    }
-    return nodes[0] || null;
+  function synthTree(vals){
+    return buildTree(vals, treeClass);
   }
   function buildGraphTriangle(){
     if (!graphClass) return null;
@@ -3199,9 +3322,9 @@ function synthArgs(interp, params){
     if (n === 'head' || n==='l1' || n==='list1'){ v = buildLinkedList(n==='l1'||n==='list1' ? [1,2,4] : [1,2,3,4,5]); notes.push(`${p.name} = list(${n==='l1'||n==='list1'?'[1,2,4]':'[1,2,3,4,5]'})`); }
     else if (n === 'l2' || n === 'list2'){ v = buildLinkedList([1,3,4]); notes.push(`${p.name} = list([1,3,4])`); }
     else if (ann.includes('listnode') || (llClass && n.includes('head'))){ v = buildLinkedList([1,2,3]); notes.push(`${p.name} = list([1,2,3])`); }
-    else if (n === 'root' || n === 'root1'){ v = buildTree([3,9,20,null,null,15,7]); notes.push(`${p.name} = tree([3,9,20,null,null,15,7])`); }
-    else if (n === 'root2'){ v = buildTree([3,9,20,null,null,15,7]); notes.push(`${p.name} = tree(...)`); }
-    else if (ann.includes('treenode')){ v = buildTree([1,2,3]); notes.push(`${p.name} = tree([1,2,3])`); }
+    else if (n === 'root' || n === 'root1'){ v = synthTree([3,9,20,null,null,15,7]); notes.push(`${p.name} = tree([3,9,20,null,null,15,7])`); }
+    else if (n === 'root2'){ v = synthTree([3,9,20,null,null,15,7]); notes.push(`${p.name} = tree(...)`); }
+    else if (ann.includes('treenode')){ v = synthTree([1,2,3]); notes.push(`${p.name} = tree([1,2,3])`); }
     else if (n === 'node' && graphClass){ v = buildGraphTriangle(); notes.push(`${p.name} = graph(triangle)`); }
     else if ((n === 'matrix' || n === 'board') && !ann.includes('str')){ v = new PyList([new PyList([1,2,3]), new PyList([4,5,6]), new PyList([7,8,9])]); notes.push(`${p.name} = [[1,2,3],[4,5,6],[7,8,9]]`); }
     else if (n === 'grid'){ v = new PyList(['110','010','001'].map(r => new PyList(r.split('')))); notes.push(`${p.name} = grid(1=land,0=water)`); }
@@ -3497,7 +3620,7 @@ function runPython(source, opts={}){
       const entry = findEntry(interp);
       if (entry){
         const { args, notes } = synthArgs(interp, entry.fn.params);
-        result.entryNote = (entry.kind === 'method' ? `Solution().${entry.name}(...)` : `${entry.name}(...)`) + '  —  ' + notes.join(', ');
+        result.entryNote = (entry.kind === 'method' ? `${entry.klass.name}().${entry.name}(...)` : `${entry.name}(...)`) + '  —  ' + notes.join(', ');
         let callArgs = args;
         let displayName = entry.name;
         if (entry.kind === 'method'){
@@ -3508,7 +3631,7 @@ function runPython(source, opts={}){
             let rr = g2.next(); while(!rr.done) rr = g2.next();
           }
           callArgs = [inst, ...args];
-          displayName = `Solution.${entry.name}`;
+          displayName = `${entry.klass.name}.${entry.name}`;
         }
         const g3 = interp.callFunction(entry.fn, callArgs, {}, 0, displayName);
         let rr = g3.next();

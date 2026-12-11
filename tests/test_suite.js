@@ -343,5 +343,194 @@ print(numIslands(grid))
 `, 'grid', 'grid', '2');
 }
 
+// --- LeetCode Binary Tree Input Parser & Conversion Tests ---
+{
+  const { runPython, computeRoles, pickVizVars } = require('../engine/engine.js');
+  const { buildTree } = require('../engine/runtime.js');
+
+  function checkTreeStructure(label, inputList, expectedSerialized){
+    const tree = buildTree(inputList);
+    // serialize level order to verify structure
+    let out = [];
+    if (tree){
+      const q = [tree];
+      while (q.length > 0){
+        const node = q.shift();
+        if (node){
+          out.push(node.attrs.get('val'));
+          q.push(node.attrs.get('left'));
+          q.push(node.attrs.get('right'));
+        } else {
+          out.push(null);
+        }
+      }
+      while (out.length > 0 && out[out.length - 1] === null) out.pop();
+    }
+    const resStr = JSON.stringify(out);
+    const ok = resStr === JSON.stringify(expectedSerialized);
+    if (ok){ pass++; console.log('PASS ' + label + ' -> ' + resStr); }
+    else { fail++; console.log('FAIL ' + label + ' -> ' + resStr + ' (expected ' + JSON.stringify(expectedSerialized) + ')'); }
+  }
+
+  // Test 1: [1, 2, 3, None, None, 4, 5]
+  checkTreeStructure('Test 1: buildTree([1, 2, 3, None, None, 4, 5])', [1, 2, 3, null, null, 4, 5], [1, 2, 3, null, null, 4, 5]);
+
+  // Test 2: [1, None, 2, None, 3]
+  checkTreeStructure('Test 2: buildTree([1, None, 2, None, 3])', [1, null, 2, null, 3], [1, null, 2, null, 3]);
+
+  // Test 3: []
+  checkTreeStructure('Test 3: buildTree([])', [], []);
+
+  // Test 4: [1]
+  checkTreeStructure('Test 4: buildTree([1])', [1], [1]);
+
+  // Test 5: [1, 2, 3, 4, 5, 6, 7]
+  checkTreeStructure('Test 5: buildTree([1, 2, 3, 4, 5, 6, 7])', [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7]);
+
+  // Test 6: Python execution with Solution and root = [1, 2, 3, None, None, 4, 5]
+  run(`
+class Solution:
+    def preorderTraversal(self, root):
+        if not root: return []
+        return [root.val] + self.preorderTraversal(root.left) + self.preorderTraversal(root.right)
+root = [1, 2, 3, None, None, 4, 5]
+print(Solution().preorderTraversal(root))
+`, 'Execution: preorderTraversal([1, 2, 3, None, None, 4, 5])', '[1, 2, 3, 4, 5]');
+
+  // Test 7: Python execution with right-skewed tree [1, None, 2, None, 3]
+  run(`
+class Solution:
+    def inorderTraversal(self, root):
+        if not root: return []
+        return self.inorderTraversal(root.left) + [root.val] + self.inorderTraversal(root.right)
+root = [1, None, 2, None, 3]
+print(Solution().inorderTraversal(root))
+`, 'Execution: inorderTraversal([1, None, 2, None, 3])', '[1, 2, 3]');
+
+  // Test 8: Empty tree input []
+  run(`
+class Solution:
+    def maxDepth(self, root):
+        if not root: return 0
+        return 1 + max(self.maxDepth(root.left), self.maxDepth(root.right))
+root = []
+print(Solution().maxDepth(root))
+`, 'Execution: maxDepth([])', '0');
+
+  // Test 9: Single node [1]
+  run(`
+class Solution:
+    def maxDepth(self, root):
+        if not root: return 0
+        return 1 + max(self.maxDepth(root.left), self.maxDepth(root.right))
+root = [1]
+print(Solution().maxDepth(root))
+`, 'Execution: maxDepth([1])', '1');
+
+  // Test 10: Full tree [1, 2, 3, 4, 5, 6, 7]
+  run(`
+class Solution:
+    def levelOrder(self, root):
+        if not root: return []
+        res = []
+        q = [root]
+        while q:
+            node = q.pop(0)
+            res.append(node.val)
+            if node.left: q.append(node.left)
+            if node.right: q.append(node.right)
+        return res
+root = [1, 2, 3, 4, 5, 6, 7]
+print(Solution().levelOrder(root))
+`, 'Execution: levelOrder([1, 2, 3, 4, 5, 6, 7])', '[1, 2, 3, 4, 5, 6, 7]');
+
+  // Test 11: Direct call without root assignment: Solution().preorderTraversal([1, 2, 3, None, None, 4, 5])
+  run(`
+class Solution:
+    def preorder(self, root):
+        if not root: return []
+        return [root.val] + self.preorder(root.left) + self.preorder(root.right)
+print(Solution().preorder([1, 2, 3, None, None, 4, 5]))
+`, 'Execution: Direct call Solution().preorder([1, 2, 3, None, None, 4, 5])', '[1, 2, 3, 4, 5]');
+
+  // Test 12: Visualizer role verification: root = [1, 2, 3, None, None, 4, 5] classifies as tree in visualizer
+  {
+    const res = runPython(`
+class Solution:
+    def maxDepth(self, root):
+        if not root: return 0
+        return 1 + max(self.maxDepth(root.left), self.maxDepth(root.right))
+root = [1, 2, 3, None, None, 4, 5]
+ans = Solution().maxDepth(root)
+`, { maxSteps: 10000, maxMs: 8000 });
+    const roles = computeRoles(res.steps);
+    const step = res.steps.find(s => s.desc.includes('root = <TreeNode'));
+    const vv = pickVizVars(step || res.steps[res.steps.length - 1], roles);
+    const rootVar = vv.find(x => x.name === 'root');
+    const isTree = rootVar && rootVar.kind === 'tree';
+    if (isTree){ pass++; console.log('PASS Visualizer detects root as kind="tree"'); }
+    else { fail++; console.log('FAIL Visualizer detects root as kind=' + (rootVar && rootVar.kind)); }
+  }
+
+  // Test 13: Non-tree problem: nums = [2, 7, 11, 15] MUST remain a list / array
+  {
+    const res = runPython(`
+class Solution:
+    def twoSum(self, nums, target):
+        lookup = {}
+        for i, num in enumerate(nums):
+            if target - num in lookup:
+                return [lookup[target - num], i]
+            lookup[num] = i
+        return []
+nums = [2, 7, 11, 15]
+target = 9
+print(Solution().twoSum(nums, target))
+`, { maxSteps: 10000, maxMs: 8000 });
+    const roles = computeRoles(res.steps);
+    const last = res.steps[res.steps.length - 1];
+    const vv = pickVizVars(last, roles);
+    const numsVar = vv.find(x => x.name === 'nums');
+    const out = res.output.join('|');
+    const ok = numsVar && numsVar.kind === 'array' && out === '[0, 1]';
+    if (ok){ pass++; console.log('PASS Non-tree nums remains normal array -> nums:' + (numsVar && numsVar.kind) + ', output=' + out); }
+    else { fail++; console.log('FAIL Non-tree nums -> nums:' + (numsVar && numsVar.kind) + ', output=' + out); }
+  }
+
+  // Test 14: Raw LeetCode null literals in array: root = [1, 2, 3, null, null, 4, 5]
+  run(`
+class Solution:
+    def preorderTraversal(self, root):
+        if not root: return []
+        return [root.val] + self.preorderTraversal(root.left) + self.preorderTraversal(root.right)
+root = [1, 2, 3, null, null, 4, 5]
+print(Solution().preorderTraversal(root))
+`, 'Execution: raw null literals [1, 2, 3, null, null, 4, 5]', '[1, 2, 3, 4, 5]');
+
+  // Test 15: Codec class solution: class Codec: def serialize(self, root): ...
+  run(`
+class Codec:
+    def serialize(self, root):
+        if not root: return "None"
+        return str(root.val) + "," + self.serialize(root.left) + "," + self.serialize(root.right)
+root = [1, 2, 3, None, None, 4, 5]
+print(Codec().serialize(root))
+`, 'Execution: Codec class serialize(root)', '1,2,None,None,3,4,None,None,5,None,None');
+
+  // Test 16: Codec auto-invocation when no driver code is present
+  {
+    const res = runPython(`
+class Codec:
+    def serialize(self, root):
+        if not root: return "None"
+        return str(root.val) + "," + self.serialize(root.left) + "," + self.serialize(root.right)
+`, { maxSteps: 10000, maxMs: 8000 });
+    const isCodec = res.entryNote && res.entryNote.startsWith('Codec().serialize(...)');
+    if (isCodec){ pass++; console.log('PASS Codec auto-invocation detected: ' + res.entryNote); }
+    else { fail++; console.log('FAIL Codec auto-invocation: ' + res.entryNote + (res.error ? (' error: ' + JSON.stringify(res.error)) : '')); }
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+

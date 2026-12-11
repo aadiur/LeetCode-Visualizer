@@ -214,9 +214,87 @@ class PyTuple {
   constructor(values){ this.id = nextId(); this.values = values; }
 }
 
+function createTreeNode(val=0, left=null, right=null, klass=null){
+  const obj = new PyObject(klass || TREE_NODE_CLASS);
+  obj.attrs.set('val', val);
+  obj.attrs.set('left', left);
+  obj.attrs.set('right', right);
+  return obj;
+}
+
+function createListNode(val=0, next=null, klass=null){
+  const obj = new PyObject(klass || LIST_NODE_CLASS);
+  obj.attrs.set('val', val);
+  obj.attrs.set('next', next);
+  return obj;
+}
+
+const TREE_NODE_CLASS = new PyClass('TreeNode', [], new Map([
+  ['__init__', new NativeFunction('__init__', (args) => {
+    const self = args[0];
+    const val = args.length > 1 && args[1] !== undefined ? args[1] : 0;
+    const left = args.length > 2 && args[2] !== undefined ? args[2] : null;
+    const right = args.length > 3 && args[3] !== undefined ? args[3] : null;
+    self.attrs.set('val', val);
+    self.attrs.set('left', left);
+    self.attrs.set('right', right);
+    return null;
+  })]
+]));
+
+const LIST_NODE_CLASS = new PyClass('ListNode', [], new Map([
+  ['__init__', new NativeFunction('__init__', (args) => {
+    const self = args[0];
+    const val = args.length > 1 && args[1] !== undefined ? args[1] : 0;
+    const next = args.length > 2 && args[2] !== undefined ? args[2] : null;
+    self.attrs.set('val', val);
+    self.attrs.set('next', next);
+    return null;
+  })]
+]));
+
+function buildTree(values, treeClass=null){
+  if (!values) return null;
+  let rawList;
+  if (values instanceof PyList) rawList = values.values;
+  else if (Array.isArray(values)) rawList = values;
+  else return null;
+
+  if (rawList.length === 0 || rawList[0] === null || rawList[0] === undefined) return null;
+
+  const root = createTreeNode(rawList[0], null, null, treeClass);
+  const queue = [root];
+  let i = 1;
+  while (queue.length > 0 && i < rawList.length){
+    const curr = queue.shift();
+    if (i < rawList.length){
+      const leftVal = rawList[i++];
+      if (leftVal !== null && leftVal !== undefined){
+        const leftNode = createTreeNode(leftVal, null, null, treeClass);
+        curr.attrs.set('left', leftNode);
+        queue.push(leftNode);
+      } else {
+        curr.attrs.set('left', null);
+      }
+    }
+    if (i < rawList.length){
+      const rightVal = rawList[i++];
+      if (rightVal !== null && rightVal !== undefined){
+        const rightNode = createTreeNode(rightVal, null, null, treeClass);
+        curr.attrs.set('right', rightNode);
+        queue.push(rightNode);
+      } else {
+        curr.attrs.set('right', null);
+      }
+    }
+  }
+  return root;
+}
+
 const exportObj = {
   nextId, resetIdCounter, NONE, PyError, BreakSignal, ContinueSignal, ReturnSignal,
-  PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple, formatKeyErr
+  PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple, formatKeyErr,
+  TREE_NODE_CLASS, LIST_NODE_CLASS, createTreeNode, createListNode, buildTree
 };
 if (typeof module !== 'undefined') module.exports = exportObj;
 else window.PyRuntime = exportObj;

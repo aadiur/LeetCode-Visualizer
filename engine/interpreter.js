@@ -2,7 +2,8 @@
 /* ===================== TREE-WALKING INTERPRETER ===================== */
 const RT = typeof require !== 'undefined' ? require('./runtime.js') : window.PyRuntime;
 const { nextId, resetIdCounter, PyError, BreakSignal, ContinueSignal, ReturnSignal,
-        PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple } = RT;
+        PyList, PyDict, PySet, PyClass, PyObject, PyFunction, NativeFunction, PyTuple,
+        TREE_NODE_CLASS, LIST_NODE_CLASS, buildTree } = RT;
 
 class Env {
   constructor(parent, kind='block'){
@@ -191,6 +192,15 @@ class Interpreter {
     this.startTime = Date.now();
     this.timeBudgetMs = opts.maxMs || 4000;
     this.declaredGlobalsPerFunc = new WeakMap();
+    // Default LeetCode classes and helpers available in global scope
+    this.globals.setLocal('TreeNode', TREE_NODE_CLASS);
+    this.globals.setLocal('ListNode', LIST_NODE_CLASS);
+    this.classes.set('TreeNode', TREE_NODE_CLASS);
+    this.classes.set('ListNode', LIST_NODE_CLASS);
+    this.globals.setLocal('build_tree', new NativeFunction('build_tree', (args, kwargs, interp) => {
+      const treeCls = interp.globals.vars.get('TreeNode') || TREE_NODE_CLASS;
+      return buildTree(args[0], treeCls);
+    }));
   }
 
   checkBudget(line){
@@ -240,7 +250,13 @@ class Interpreter {
         return;
       }
       case 'Assign': {
-        const val = yield* this.evalExpr(stmt.value, env);
+        let val = yield* this.evalExpr(stmt.value, env);
+        if (stmt.targets.length === 1 && stmt.targets[0].type === 'Name' &&
+            ['root', 'root1', 'root2', 'subroot', 'tree'].includes(stmt.targets[0].id.toLowerCase()) &&
+            (val instanceof PyList || Array.isArray(val))){
+          const treeCls = this.globals.vars.get('TreeNode') || this.classes.get('TreeNode') || TREE_NODE_CLASS;
+          val = buildTree(val, treeCls);
+        }
         for (const target of stmt.targets){
           yield* this.assignTo(target, val, env);
         }
@@ -503,6 +519,9 @@ class Interpreter {
         if (env.has(node.id)) return env.get(node.id);
         if (BUILTINS[node.id]) return BUILTINS[node.id];
         if (node.id === 'math') return MATH_MODULE;
+        if (node.id === 'null') return null;
+        if (node.id === 'true') return true;
+        if (node.id === 'false') return false;
         throw new PyError('NameError', `name '${node.id}' is not defined`);
       }
       case 'Tuple': {
@@ -771,11 +790,15 @@ class Interpreter {
   }
 
   *callFunction(fn, args, kwargs, callLine, displayName){
+    if (fn instanceof NativeFunction){
+      return fn.fn(args, kwargs, this, callLine);
+    }
     if (this.callStack.length >= this.callDepthLimit){
       throw new PyError('RecursionError', 'maximum recursion depth exceeded');
     }
     const fnEnv = new Env(fn.closureEnv, 'function');
-    bindParams(fn.params, args, kwargs, fnEnv);
+    const treeCls = this.globals.vars.get('TreeNode') || this.classes.get('TreeNode') || TREE_NODE_CLASS;
+    bindParams(fn.params, args, kwargs, fnEnv, treeCls);
     this.callStack.push({ name: displayName || fn.name, line: fn.body.length? fn.body[0].line : callLine, env: fnEnv });
     this.emit('CALL', callLine, `${displayName || fn.name}(${args.map(shortVal).join(', ')})`, { callName: displayName||fn.name });
     try {
@@ -913,7 +936,23 @@ function callSync(interp, fn, args){
   return res.value;
 }
 
-function bindParams(params, args, kwargs, env){
+function isTreeNodeParam(p, allParams){
+  if (!p) return false;
+  const ann = (p.annotation || '').toLowerCase();
+  if (ann.includes('treenode')) return true;
+  const n = (p.name || '').toLowerCase();
+  if (['root', 'root1', 'root2', 'subroot', 'tree'].includes(n)) return true;
+  if ((n === 'p' || n === 'q') && allParams && allParams.some(x => {
+    const xn = (x.name || '').toLowerCase();
+    const xann = (x.annotation || '').toLowerCase();
+    return xann.includes('treenode') || ['root', 'root1', 'root2', 'subroot'].includes(xn);
+  })) {
+    return true;
+  }
+  return false;
+}
+
+function bindParams(params, args, kwargs, env, treeClass=null){
   let ai = 0;
   for (const p of params){
     if (p.star === '*'){
@@ -928,14 +967,24 @@ function bindParams(params, args, kwargs, env){
       continue;
     }
     if (p.name === 'self' && ai < args.length){ env.setLocal('self', args[ai]); ai++; continue; }
-    if (kwargs.hasOwnProperty(p.name)){ env.setLocal(p.name, kwargs[p.name]); continue; }
-    if (ai < args.length){ env.setLocal(p.name, args[ai]); ai++; }
-    else if (p.default !== null && p.default !== undefined){
+    let val;
+    if (kwargs.hasOwnProperty(p.name)){
+      val = kwargs[p.name];
+    } else if (ai < args.length){
+      val = args[ai];
+      ai++;
+    } else if (p.default !== null && p.default !== undefined){
       // defaults may reference outer scope; evaluate synchronously (defaults are typically constants)
-      env.setLocal(p.name, evalConstDefault(p.default));
+      val = evalConstDefault(p.default);
     } else {
-      env.setLocal(p.name, null);
+      val = null;
     }
+
+    if (isTreeNodeParam(p, params) && (val instanceof PyList || Array.isArray(val))){
+      val = buildTree(val, treeClass || TREE_NODE_CLASS);
+    }
+
+    env.setLocal(p.name, val);
   }
 }
 function evalConstDefault(node){
