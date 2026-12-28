@@ -1,0 +1,8 @@
+rex makes noise woof 10 static 2 3 animal Animal('rex') [Animal('rex')] True True True True Dog
+True 2 ['V1', 'V3'] V3 4 15 True 11 V5
+[1, 2, 3] 10
+fin 0 fin 1 fin 2 fin 4 fin 5 ['V:custom', 'IndexError:list index out of range', "KeyError:'a'", "V:invalid literal for int() with base 10: 'x'", 'ok']
+fin 3 ZD integer division or modulo by zero
+KeyError('x')
+2 a False True False
+in 5 out
