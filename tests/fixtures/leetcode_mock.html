@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<!-- A stand-in for a LeetCode problem page, used by tests/extension_e2e.js: same kinds of elements
+     (real Monaco editor, contenteditable testcase boxes, case tags, result panes, in-page navigation). -->
+<html class="light"><head><meta charset="utf-8"><title>mock</title>
+<style>
+body{margin:0;font:14px sans-serif;height:100vh;display:grid;grid-template:44px 1fr 260px/1fr 1fr}
+#top{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid #ddd}
+#desc{grid-row:2/4;padding:16px;overflow:auto}#ed{position:relative}#console{padding:8px 12px;border-top:1px solid #ddd;overflow:auto}
+.flex{display:flex;gap:8px;align-items:center}.tag{padding:3px 10px;border:0;border-radius:6px;background:transparent}.tag.sel{background:#e7e7e7}.dot{display:inline-block;width:6px;height:6px;border-radius:3px}.text-red-s{background:red}.text-green-s{background:green}
+[contenteditable]{background:#f2f2f2;padding:8px;margin:4px 0;font-family:monospace}
+</style></head><body>
+<div id="top"><b id="title"></b><button id="langbtn"></button><div id="bar" style="margin-left:auto"></div></div>
+<div id="desc"></div><div id="ed"></div><div id="console"></div>
+<script src="/_monaco/vs/loader.js"></script>
+<script>
+const P = window.P = {
+ 'number-of-islands': { names: ['grid'], cases: [['[["1","1","1","1","0"],["1","1","0","1","0"],["1","1","0","0","0"],["0","0","0","0","0"]]'], ['[["1","1","0","0","0"],["1","1","0","0","0"],["0","0","1","0","0"],["0","0","0","1","1"]]']], lang: 'python',
+  code: `class Solution:\n    def numIslands(self, grid: List[List[str]]) -> int:\n        rows, cols = len(grid), len(grid[0])\n        islands = 0\n\n        def dfs(r, c):\n            if r < 0 or c < 0 or r >= rows or c >= cols or grid[r][c] != "1":\n                return\n            grid[r][c] = "0"\n            dfs(r + 1, c)\n            dfs(r - 1, c)\n            dfs(r, c + 1)\n            dfs(r, c - 1)\n\n        for r in range(rows):\n            for c in range(cols):\n                if grid[r][c] == "1":\n                    islands += 1\n                    dfs(r, c)\n        return islands\n` },
+ 'two-sum': { names: ['nums', 'target'], cases: [['[2,7,11,15]', '9'], ['[3,2,4]', '6'], ['[3,3]', '6']], lang: 'cpp',
+  code: `class Solution {\npublic:\n    vector<int> twoSum(vector<int>& nums, int target) {\n        unordered_map<int,int> seen;\n        for (int i = 0; i < nums.size(); i++) {\n            if (seen.count(target - nums[i])) return {seen[target - nums[i]], i};\n            seen[nums[i]] = i;\n        }\n        return {};\n    }\n};\n` },
+ 'valid-parentheses': { names: ['s'], cases: [['"()"'], ['"(]"']], lang: 'java',
+  code: `class Solution {\n    public boolean isValid(String s) {\n        Deque<Character> st = new ArrayDeque<>();\n        for (char c : s.toCharArray()) {\n            if (c == '(') st.push(')');\n            else if (c == '[') st.push(']');\n            else if (c == '{') st.push('}');\n            else if (st.isEmpty() || st.pop() != c) return false;\n        }\n        return st.isEmpty();\n    }\n}\n` },
+};
+const NAMES = { python: 'Python3', cpp: 'C++', java: 'Java', javascript: 'JavaScript', typescript: 'TypeScript' };
+let editor, extra, cur, sel = 0, cases; const $ = id => document.getElementById(id), el = (t, a, ...k) => { const e = Object.assign(document.createElement(t), a); e.append(...k); return e; };
+function mountBar(){ $('bar').replaceChildren(el('div', { className: 'flex' }, el('div', {}, loc(el('button', { textContent: 'Run' }), 'console-run-button')), el('div', {}, loc(el('button', { textContent: 'Submit' }), 'console-submit-button')))); }
+function loc(e, n){ e.setAttribute('data-e2e-locator', n); return e; }
+function mountCases(){ const box = $('console'); box.replaceChildren(el('div', { className: 'flex' }, ...cases.map((c, i) => loc(el('button', { className: 'tag' + (i === sel ? ' sel' : ''), textContent: `Case ${i + 1}`, onclick(){ sel = i; mountCases(); } }), 'console-testcase-tag'))), ...cases[sel].flatMap((v, i) => { const f = loc(el('div', { contentEditable: 'true', textContent: v }), 'console-testcase-input'); f.addEventListener('input', () => { cases[sel][i] = f.textContent; }); return [el('div', { textContent: cur.names[i] + ' =' }), f]; })); }
+function setLang(l, code){ monaco.editor.setModelLanguage(editor.getModel(), l); if (code !== undefined) editor.setValue(code); $('langbtn').textContent = NAMES[l] || l; }
+function mount(slug){
+  cur = P[slug]; sel = 0; $('title').textContent = slug; if (!cur) return;
+  cases = cur.cases.map(c => c.slice()); $('desc').textContent = 'Problem description. Input: something. Output: something.';
+  if (editor){ editor.getModel().dispose(); editor.dispose(); extra.dispose(); }
+  $('ed').innerHTML = ''; const a = $('ed').appendChild(el('div', { style: 'position:absolute;inset:0 0 60px 0' })), b = $('ed').appendChild(el('div', { style: 'position:absolute;left:0;right:0;bottom:0;height:50px' }));
+  extra = monaco.editor.create(b, { value: 'not the code', language: 'plaintext', minimap: { enabled: false } });
+  editor = monaco.editor.create(a, { value: cur.code, language: cur.lang, minimap: { enabled: false }, automaticLayout: true }); $('langbtn').textContent = NAMES[cur.lang]; mountBar(); mountCases();
+}
+// LeetCode moves between problems without a page load; the new editor appears a little later.
+function nav(slug){ history.pushState({}, '', `/problems/${slug}/`); $('ed').innerHTML = $('bar').innerHTML = $('console').innerHTML = ''; setTimeout(() => mount(slug), 200); }
+function block(label, ...vals){ return el('div', {}, el('div', { textContent: label }), ...vals.map(v => el('div', { className: 'val', style: 'white-space:pre-wrap', textContent: v }))); }
+// Run results: { status, cases: [{ input: [..], out, exp, ok }] }.  Submission: { status, input, out, exp, last }
+function runResult(r, at = r.cases.findIndex(c => !c.ok)){ const c = r.cases[at]; $('console').replaceChildren(el('div', {}, el('div', { className: 'flex' }, loc(el('span', { textContent: r.status }), 'console-result'), el('span', { textContent: 'Runtime: 0 ms' })), el('div', { className: 'flex' }, ...r.cases.map((x, i) => loc(el('button', { className: 'tag' + (i === at ? ' sel' : ''), onclick(){ runResult(r, i); } }, el('i', { className: 'dot ' + (x.ok ? 'text-green-s' : 'text-red-s') }), ` Case ${i + 1}`), 'console-testcase-tag'))), el('div', {}, block('Input', ...c.input.flatMap((v, i) => [cur.names[i] + ' =', v])), block('Output', c.out), block('Expected', c.exp)))); }
+function submitResult(r){ $('desc').replaceChildren(el('div', {}, el('h3', {}, loc(el('span', { textContent: r.status }), 'submission-result'), el('span', { textContent: ' 12 / 49 testcases passed' })), ...(r.last ? [block('Last Executed Input', ...r.last.flatMap((v, i) => [cur.names[i] + ' =', v]))] : []), ...(r.input ? [block('Input', ...r.input.flatMap((v, i) => [cur.names[i] + ' =', v])), block('Output', r.out), block('Expected', r.exp)] : []), block('Code', editor.getValue()))); }
+require.config({ paths: { vs: '/_monaco/vs' } }); require(['vs/editor/editor.main'], () => { mount(location.pathname.split('/')[2]); window.mockReady = true; });
+</script></body></html>

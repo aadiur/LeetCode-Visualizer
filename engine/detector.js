@@ -96,7 +96,7 @@ function listKind(node, heap, meta){
     if (!s.popBack && s.popFront && s.pushFront && !s.pushBack) return 'stack-front';
     return 'queue';
   }
-  if (node.items.length && node.items.every(it => { const r = deref(it.value, heap); return isRef(it.value) && r && r.type === 'list'; }))
+  if (node.items.length && !(s.popBack && pushes && !s.set) && !(s.popFront && pushes && !s.set) && node.items.every(it => { const r = deref(it.value, heap); return isRef(it.value) && r && r.type === 'list'; }))
     return adjacencyOf(node, heap, meta) ? 'adjacency_list' : 'grid';
   if (!s.set && s.popFront && pushes) return 'queue';
   if (!s.set && s.popBack && pushes && !s.popFront) return 'stack';
@@ -115,7 +115,11 @@ function classify(v, heap, meta){
     case 'dict': return { kind: adjacencyMapOf(o, heap) ? 'adjacency_map' : 'map', heapObj: o };
     case 'set': return { kind: 'set', heapObj: o };
     case 'tuple': return { kind: 'tuple', heapObj: o };
-    default: return { kind: structureOf(o, heap), ref: v, heapObj: o };
+    default: {
+      const ks = Object.keys(o.attrs), only = ks.length === 1 ? o.attrs[ks[0]] : null, l = isRef(only) ? heap[only.__ref] : null;
+      if (l && l.type === 'list' && (l.hint === 'heap' || l.hint === 'queue')) return { kind: listKind(l, heap, meta), heapObj: l }; // a library queue object: show its contents
+      return { kind: structureOf(o, heap), ref: v, heapObj: o };
+    }
   }
 }
 

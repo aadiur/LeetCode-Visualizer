@@ -1,25 +1,32 @@
 "use strict";
-// Build the single-file standalone leetcode-visualizer.html from engine/*.js + style.css + page_template.html.
-// Each file is wrapped in its own IIFE so top-level const/class names (exportObj, tokenize, PyError, ...)
-// don't collide when merged into one <script> block — this is what separate <script src> tags give for
-// free, and is required for the bundle to not throw "already declared" on load.
-const fs = require('fs');
+// Builds leetcode-visualizer.html: one self-contained file from engine/*, style.css and page_template.html.
+// Usage: node build.js            build
+//        node build.js --check    fail if the committed file is out of date
+const fs = require('fs'), path = require('path'), at = f => path.join(__dirname, f);
+const ENGINE = ['runtime', 'lexer', 'parser', 'trace', 'interpreter', 'input', 'python', 'clike-parser', 'clike-runtime', 'clike-exec', 'clike-typed', 'lang-cpp', 'lang-java', 'js-inspect', 'lang-js', 'detector', 'engine'];
+const UI = ['runner', 'renderer', 'editor', 'view', 'examples', 'viz-main'];
 
-const files = ['lexer.js','parser.js','runtime.js','interpreter.js','detector.js','engine.js','renderer.js','viz-main.js'];
-const jsBundle = files.map(f => {
-  const code = fs.readFileSync('engine/'+f, 'utf8');
-  return '/* ---- engine/'+f+' ---- */\n(function(){\n' + code + '\n})();';
-}).join('\n\n');
-const css = fs.readFileSync('engine/style.css', 'utf8');
-const template = fs.readFileSync('page_template.html', 'utf8');
-
-const html = template.replace('__CSS__', () => css).replace('__JS__', () => jsBundle);
-fs.writeFileSync('leetcode-visualizer.html', html);
-console.log('built leetcode-visualizer.html —', html.length, 'bytes');
-
-// sanity: exactly one script block, no dup, and it parses
-const scriptCount = (html.match(/<script>/g) || []).length;
-if (scriptCount !== 1) throw new Error('expected exactly 1 <script> block, found ' + scriptCount);
-const m = html.match(/<script>\n([\s\S]*)\n<\/script>/);
-new Function('window', 'document', m[1]);
-console.log('OK: single script block, syntax valid');
+function bundle(files){
+  return files.map(f => {
+    const code = fs.readFileSync(at(`engine/${f}.js`), 'utf8').replace(/<\/script/gi, '<\\/script');
+    return `/* ---- engine/${f}.js ---- */\n(function(){\n${code}\n})();`;
+  }).join('\n\n');
+}
+function build(){
+  // The page also starts its worker from the engine block, so the worker's message handler belongs to it.
+  const engine = bundle(ENGINE) + "\nif (typeof document === 'undefined'){\n" + bundle(['worker']) + '\n}';
+  const parts = { CSS: fs.readFileSync(at('engine/style.css'), 'utf8'), ENGINE: engine, UI: bundle(UI) };
+  const html = fs.readFileSync(at('page_template.html'), 'utf8').replace(/__(CSS|ENGINE|UI)__/g, (m, k) => parts[k]);
+  const scripts = [...html.matchAll(/<script[^>]*>\n([\s\S]*?)\n<\/script>/g)];
+  if (scripts.length !== 3) throw new Error('expected 3 script blocks, found ' + scripts.length);
+  scripts.forEach(m => new Function(m[1])); // syntax check
+  return html;
+}
+if (require.main === module){
+  const html = build(), out = at('leetcode-visualizer.html');
+  if (process.argv.includes('--check')){
+    if (fs.readFileSync(out, 'utf8') !== html){ console.error('leetcode-visualizer.html is out of date. Run: npm run build'); process.exit(1); }
+    console.log('leetcode-visualizer.html is up to date');
+  } else { fs.writeFileSync(out, html); console.log(`built leetcode-visualizer.html, ${html.length} bytes, syntax valid`); }
+}
+module.exports = { build, ENGINE, UI };

@@ -971,7 +971,7 @@ function open(source, opts){
     text: v => VI.formatResult(v, scalar), short: v => eng.short(v),
     result: v => VI.formatResult(v, scalar),
   };
-  function scalar(x){ if (typeof x === 'string') return JSON.stringify(x); if (isChar(x)) return JSON.stringify(charStr(x)); const t = tag(x); return t === 'double' || t === 'float' ? num(x).toFixed(5) : t ? String(CR.raw(typeof x === 'boolean' ? { valueOf(){ return x; } } : x)) : eng.repr(x); }
+  function scalar(x){ if (typeof x === 'string') return JSON.stringify(x); if (isChar(x)) return JSON.stringify(charStr(x)); const t = tag(x); return t === 'double' || t === 'float' ? num(x).toFixed(5) : typeof x === 'boolean' ? String(x) : t ? String(CR.raw(x)) : eng.repr(x); }
 }
 function describeError(e){
   if (e instanceof CSyntaxError) return { type: 'Syntax error', message: e.message, line: e.line, column: e.col };

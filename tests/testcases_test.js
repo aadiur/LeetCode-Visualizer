@@ -322,6 +322,8 @@ for (const l of LANGS){
   const c = run(l, CASES.twoSum[l], '[1,2'); ok(`bad input ${l}`, c.error && c.error.type === 'Input error', JSON.stringify(c.error));
   const d = run(l, CASES.twoSum[l], '[1,2]'); ok(`missing argument ${l}`, d.error && d.error.type === 'Input error', JSON.stringify(d.error));
 }
+// The examples offered on the standalone page.
+for (const e of require('../engine/examples.js')) for (const l of LANGS){ const r = run(l, e.code[l], e.input); ok(`example ${e.id} ${l}`, !r.error && r.returned === e.output, r.error ? r.error.message : `want ${e.output} got ${r.returned}`); }
 ok('unsupported language', /Unsupported/.test(run('rust', 'fn main(){}', null).error.type));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
