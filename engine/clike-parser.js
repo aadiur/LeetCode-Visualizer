@@ -252,6 +252,7 @@ class Parser {
       else if (this.cpp && this.is('decltype')){ this.next(); this.want('('); const x = this.expr(); this.want(')'); T.a.push({ n: 'decltype', a: [], p: 0, x }); this.ptrs(T.a[T.a.length-1]); }
       else {
         const A = this.parseType();
+        if (this.java && this.eat('extends')) this.parseType(); // <T extends Comparable<T>>
         if (this.cpp && this.is('(')){ this.next(); while (!this.is(')')){ this.parseType(); if (this.t.t === 'id') this.next(); if (!this.eat(',')) break; } this.want(')'); A.fn = true; }
         T.a.push(A);
       }
@@ -312,7 +313,7 @@ class Parser {
     if (this.isOp('<')) this.targs({ a: [] });
     if (kind === 'record') c.record = this.params();
     if (this.eat('extends')){ do c.bases.push(this.parseType()); while (this.eat(',')); }
-    if (this.eat('implements')) do this.parseType(); while (this.eat(','));
+    if (this.eat('implements')) do c.bases.push(this.parseType()); while (this.eat(','));
     this.want('{');
     if (kind === 'enum'){
       c.enums = [];
@@ -558,7 +559,7 @@ class Parser {
       if (!init){ const f = this.t; this.noIn = true; const x = this.expr(); this.noIn = false; init = this.N('Expr', f, { x }); }
       const each = this.js ? (this.is('of') ? 'of' : this.is('in') ? 'in' : null) : this.is(':') ? 'of' : null;
       if (each){
-        this.next(); const iter = this.is('{') ? this.initList() : this.expr(); this.want(')');
+        this.next(); const iter = this.cpp && this.is('{') ? this.initList() : this.expr(); this.want(')');
         return this.N('ForEach', from, { decl: init.type === 'Var' ? init : null, target: init.type === 'Var' ? null : init.x, iter, each, body: this.stmt() });
       }
     }
@@ -723,10 +724,11 @@ class Parser {
     while (!this.is('}')){
       const f = this.t;
       if (this.eat('...')){ props.push({ spread: this.assign() }); if (!this.eat(',')) break; continue; }
-      let key = null, name = null;
+      let key = null, name = null, acc = null;
+      if ((this.is('get') || this.is('set')) && ![',', ':', '(', '}', '='].some(v => this.is(v, this.peek()))) acc = this.next().v;
       if (this.eat('[')){ key = this.assign(); this.want(']'); }
       else if (this.t.t === 'str') name = this.next().v; else if (this.t.t === 'num') name = String(this.next().v.v); else name = this.ident();
-      if (this.is('(')) props.push({ key, name, value: this.N('Fn', f, { name, params: this.params(), body: this.block() }) });
+      if (this.is('(')) props.push({ key, name, acc, value: this.N('Fn', f, { name, params: this.params(), body: this.block() }) });
       else if (this.eat(':')) props.push({ key, name, value: this.assign() });
       else { const id = this.N('Id', f, { name }); props.push({ name, value: this.isOp('=') ? (this.next(), this.N('Asg', f, { op: '=', l: id, r: this.assign() })) : id }); }
       if (!this.eat(',')) break;

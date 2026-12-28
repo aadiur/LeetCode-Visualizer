@@ -879,7 +879,7 @@ class Cpp extends Typed {
       case 'printf': this.rec.out += CR.sprintf(p, a.slice(1).map(v => v instanceof PyList ? this.cstr(v) : v), v => String(v)); return 0;
       case 'puts': this.rec.out += p + '\n'; return 0; case 'putchar': this.rec.out += charStr(cast('char', p)); return 0;
       case 'exit': throw new Thrown('exit', 'the program called exit()');
-      case 'rand': case 'srand': throw this.compileError('rand() is not supported: its results cannot match the real program');
+      case 'srand': return null; case 'rand': return Math.floor(Math.random() * 2147483648); // differs from run to run
     }
     throw this.compileError(`'${name}' is not declared, or is not supported by the visualizer`);
   }

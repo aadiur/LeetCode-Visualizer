@@ -26,7 +26,7 @@ class Scope {
 class CClass extends PyClass {
   constructor(name, node){ super(name, [], new Map()); this.node = node; this.over = new Map(); this.fields = []; this.statics = new Map(); this.base = null; this.quiet = false; }
   add(name, fn){ const l = this.over.get(name); if (l) l.push(fn); else this.over.set(name, [fn]); }
-  find(name){ for (let k = this; k; k = k.base) if (k.over.has(name)) return k.over.get(name); for (const i of this.ifaces || []){ const m = i.find(name); if (m && m.some(f => f.body)) return m; } return null; }
+  find(name){ for (let k = this; k; k = k.base) if (k.over.has(name)) return k.over.get(name); for (let k = this; k; k = k.base) for (const i of k.ifaces || []){ const m = i.find(name); if (m && m.some(f => f.body)) return m; } return null; }
   static_(name){ for (let k = this; k; k = k.base){ if (k.statics.has(name)) return k.statics.get(name); for (const i of k.ifaces || []){ const c = i.static_(name); if (c) return c; } } return null; }
   isA(k){ for (let c = this; c; c = c.base) if (c === k || (c.ifaces || []).some(i => i.isA(k))) return true; return false; }
   field(name){ for (let k = this; k; k = k.base){ const f = k.fields.find(f => f.name === name); if (f) return f; } return null; }

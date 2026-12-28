@@ -67,7 +67,11 @@ class Typed extends Exec {
     return this.classes.get(name) || null;
   }
   findMethod(name, sc){ // unqualified call: enclosing classes, innermost first
-    for (let s = sc; s; s = s.parent) if (s.klass){ const m = s.klass.find(name); if (m){ const o = s.self !== undefined ? s : s.selfScope(); return { m, self: o && o.self !== undefined ? o.self : null }; } }
+    for (let s = sc; s; s = s.parent) if (s.klass){
+      const m = s.klass.find(name); if (!m) continue;
+      const o = s.self !== undefined ? s : s.selfScope(), self = o && o.self !== undefined ? o.self : null, me = self && self.isPtr ? self.target() : self;
+      return { m: me && me.klass !== s.klass && me.klass.isA && me.klass.isA(s.klass) ? me.klass.find(name) : m, self }; // overridden methods win
+    }
     return null;
   }
 
@@ -242,7 +246,7 @@ class Typed extends Exec {
   score(T, a){
     if (a.init) return 1;
     const v = a.v, nt = this.numType(T), t = tag(v);
-    if (nt) return t === nt ? 4 : t && t !== 'string' ? (CR.RANK[nt] >= CR.RANK[t] ? 2 : 1) : -9;
+    if (nt) return t === nt ? 4 : t && t !== 'string' ? (CR.RANK[nt] >= CR.RANK[t] ? 2 : this.java ? -9 : 1) : -9;
     if (typeof v === 'string') return /^string$/i.test(T.n) || (T.n === 'char' && T.p) ? 4 : /^(Object|CharSequence|auto)$/.test(T.n) || this.isGeneric(T) ? 1 : -9;
     if (t) return /^(Integer|Long|Double|Character|Boolean|Object|auto)$/.test(T.n) || this.isGeneric(T) ? 1 : -9;
     if (v === null) return T.p || this.java ? 1 : -9;
