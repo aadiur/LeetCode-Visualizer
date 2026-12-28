@@ -1,10 +1,14 @@
 "use strict";
+(function(){
 /* ===================== PYTHON PARSER ===================== */
-const { tokenize } = typeof require !== 'undefined' ? require('./lexer.js') : window.PyLexer;
+const { tokenize, LexError } = typeof require !== 'undefined' ? require('./lexer.js') : self.PyLexer;
 
 class ParseError extends Error {
-  constructor(msg, line){ super(msg); this.line = line; this.name = 'ParseError'; }
+  constructor(msg, line, col){ super(msg); this.line = line; this.col = col; this.name = 'ParseError'; }
 }
+
+const TOK_NAMES = { NEWLINE:'end of line', INDENT:'an indented block', DEDENT:'end of block', ENDMARKER:'end of file', NAME:'a name' };
+function tokName(type, value){ return value !== undefined && value !== null && !(type === 'INDENT' || type === 'DEDENT') ? `'${value}'` : (TOK_NAMES[type] || type.toLowerCase()); }
 
 // AST node helper
 function N(type, props, line){ return Object.assign({ type, line }, props); }
@@ -28,7 +32,7 @@ class Parser {
   expect(type, value){
     const t = this.cur();
     if (t.type !== type || (value !== undefined && t.value !== value)){
-      throw new ParseError(`Expected ${type}${value?(' '+value):''} but got ${t.type} '${t.value}' on line ${t.line+1}`, t.line);
+      throw new ParseError(`Expected ${tokName(type, value)} but found ${tokName(t.type, t.value)} on line ${t.line+1}`, t.line, t.col);
     }
     return this.advance();
   }
@@ -66,8 +70,23 @@ class Parser {
     return body;
   }
 
+  parseDecorated(){
+    const decorators = [];
+    while (this.atOp('@')){
+      this.advance();
+      decorators.push(this.parseNamedExpr());
+      this.expect('NEWLINE'); this.skipNewlines();
+    }
+    if (!this.atKw('def','class')) throw new ParseError(`Expected a function or class after the decorator on line ${this.cur().line+1}`, this.cur().line, this.cur().col);
+    const s = this.parseStatement();
+    s.decorators = decorators;
+    return s;
+  }
+
   parseStatement(){
     const t = this.cur();
+    if (this.atOp('@')) return this.parseDecorated();
+    if (t.type === 'KEYWORD' && t.value === 'async') throw new ParseError(`async code is not supported (line ${t.line+1})`, t.line, t.col);
     if (t.type === 'KEYWORD'){
       switch(t.value){
         case 'if': return this.parseIf();
@@ -107,10 +126,18 @@ class Parser {
         case 'raise': return this.parseRaise();
         case 'assert': return this.parseAssert();
         case 'import': case 'from': return this.parseImport();
-        case 'yield': { this.advance(); let val=null; if(!this.at('NEWLINE') && !this.atOp(';')) val=this.parseExprList(); return N('ExprStmt',{expr:N('Yield',{value:val},t.line)},t.line); }
       }
     }
     return this.parseExprOrAssign();
+  }
+
+  parseYield(){
+    const line = this.cur().line; this.advance();
+    this.sawYield = true;
+    if (this.atKw('from')){ this.advance(); return N('YieldFrom', { value: this.parseNamedExpr() }, line); }
+    let val = null;
+    if (!this.at('NEWLINE') && !this.atOp(';', ')', ']', '}', '=')) val = this.parseExprList();
+    return N('Yield', { value: val }, line);
   }
 
   parseGlobal(){
@@ -127,13 +154,14 @@ class Parser {
   }
   parseDel(){
     const line = this.cur().line; this.advance();
-    const target = this.parseExpr ? this.parseExpr() : this.parseExprList();
-    return N('Del', { target }, line);
+    const target = this.parseExprList();
+    return N('Del', { targets: target.type === 'Tuple' ? target.items : [target] }, line);
   }
   parseRaise(){
     const line = this.cur().line; this.advance();
     let exc = null;
     if (!this.at('NEWLINE') && !this.atOp(';')) exc = this.parseNamedExpr();
+    if (this.atKw('from')){ this.advance(); this.parseNamedExpr(); }
     return N('Raise', { exc }, line);
   }
   parseAssert(){
@@ -145,8 +173,21 @@ class Parser {
   }
   parseImport(){
     const line = this.cur().line;
-    while (!this.at('NEWLINE') && !this.at('ENDMARKER')) this.advance();
-    return N('Pass', {}, line);
+    const from = this.advance().value === 'from';
+    const dotted = () => { let s = this.expect('NAME').value; while (this.atOp('.')){ this.advance(); s += '.' + this.expect('NAME').value; } return s; };
+    const alias = () => { if (!this.atKw('as')) return null; this.advance(); return this.expect('NAME').value; };
+    const names = [];
+    if (!from){
+      do { if (names.length) this.advance(); const name = dotted(); names.push({ name, as: alias() }); } while (this.atOp(','));
+      return N('Import', { names }, line);
+    }
+    const module = dotted();
+    this.expect('KEYWORD', 'import');
+    if (this.atOp('*')){ this.advance(); return N('ImportFrom', { module, names: '*' }, line); }
+    const paren = this.atOp('('); if (paren) this.advance();
+    do { if (names.length) this.advance(); if (this.atOp(')')) break; const name = this.expect('NAME').value; names.push({ name, as: alias() }); } while (this.atOp(','));
+    if (paren) this.expect('OP', ')');
+    return N('ImportFrom', { module, names }, line);
   }
 
   parseReturn(){
@@ -272,20 +313,24 @@ class Parser {
     const params = [];
     while (!this.atOp(')')){
       let star = '';
-      if (this.atOp('*')){ this.advance(); star='*'; }
+      if (this.atOp('/')){ this.advance(); if (this.atOp(',')) this.advance(); continue; }
+      if (this.atOp('*')){ this.advance(); star='*'; if (this.atOp(',')){ this.advance(); params.push({ kwOnly: true }); continue; } }
       if (this.atOp('**')){ this.advance(); star='**'; }
       const pname = this.expect('NAME').value;
       let def = null, annotation = null;
       if (this.atOp(':')){ this.advance(); annotation = this.captureAnnotationText(); }
-      if (this.atOp('=')){ this.advance(); def = this.parseOr(); }
+      if (this.atOp('=')){ this.advance(); def = this.parseTernary(); }
       params.push({ name: pname, default: def, star, annotation });
       if (this.atOp(',')) this.advance(); else break;
     }
     this.expect('OP', ')');
-    if (this.atOp('->')){ this.advance(); this.parseOr(); }
+    let returns = null;
+    if (this.atOp('->')){ this.advance(); const from = this.pos; this.parseOr(); returns = this.toks.slice(from, this.pos).map(t => String(t.value)).join(''); }
     this.expect('OP', ':');
+    const outer = this.sawYield; this.sawYield = false;
     const body = this.parseSimpleOrBlock();
-    return N('FunctionDef', { name, params, body }, line);
+    const isGenerator = this.sawYield; this.sawYield = outer;
+    return N('FunctionDef', { name, params: params.filter(p => !p.kwOnly), body, isGenerator, returns }, line);
   }
 
   parseClass(){
@@ -296,7 +341,8 @@ class Parser {
     if (this.atOp('(')){
       this.advance();
       while (!this.atOp(')')){
-        bases.push(this.parseOr());
+        if (this.at('NAME') && this.peek(1).value === '='){ this.advance(); this.advance(); this.parseOr(); }
+        else bases.push(this.parseOr());
         if (this.atOp(',')) this.advance(); else break;
       }
       this.expect('OP', ')');
@@ -356,6 +402,7 @@ class Parser {
       while (this.atOp(',')){
         this.advance();
         if (this.at('NEWLINE') || this.atOp(':',';') || this.at('ENDMARKER')) break;
+        if (this.atOp('=')) break;
         items.push(this.parseNamedExprOrStar());
       }
       return N('Tuple', { items }, first.line);
@@ -363,12 +410,20 @@ class Parser {
     return first;
   }
 
+  parseRhs(){ return this.atKw('yield') ? this.parseYield() : this.parseExprList(); }
   parseExprOrAssign(){
-    const first = this.parseExprList();
+    const first = this.parseRhs();
+    if (this.atOp(':') && ['Name','Attribute','Subscript'].includes(first.type)){
+      this.advance();
+      const annotation = this.captureAnnotationText();
+      if (!this.atOp('=')) return N('Pass', {}, first.line);
+      this.advance();
+      return N('Assign', { targets: [first], value: this.parseRhs(), annotation }, first.line);
+    }
     const AUG = ['+=','-=','*=','/=','//=','%=','**=','&=','|=','^=','>>=','<<='];
     if (this.cur().type === 'OP' && AUG.includes(this.cur().value)){
       const op = this.advance().value;
-      const val = this.parseExprList();
+      const val = this.parseRhs();
       return N('AugAssign', { target: first, op: op.slice(0,-1), value: val }, first.line);
     }
     if (this.atOp('=')){
@@ -376,7 +431,7 @@ class Parser {
       let value = null;
       while (this.atOp('=')){
         this.advance();
-        value = this.parseExprList();
+        value = this.parseRhs();
         if (this.atOp('=')) { targets.push(value); }
       }
       return N('Assign', { targets, value }, first.line);
@@ -407,16 +462,21 @@ class Parser {
     return e;
   }
 
+  parseLambdaParam(){
+    let star = '';
+    if (this.atOp('*','**')) star = this.advance().value;
+    const name = this.expect('NAME').value;
+    let def = null;
+    if (this.atOp('=')){ this.advance(); def = this.parseTernary(); }
+    return { name, default: def, star };
+  }
   parseLambda(){
     if (this.atKw('lambda')){
       const line = this.cur().line;
       this.advance();
       const params = [];
       while (!this.atOp(':')){
-        const pname = this.expect('NAME').value;
-        let def = null;
-        if (this.atOp('=')){ this.advance(); def = this.parseOr(); }
-        params.push({ name: pname, default: def, star:'' });
+        params.push(this.parseLambdaParam());
         if (this.atOp(',')) this.advance(); else break;
       }
       this.expect('OP', ':');
@@ -540,6 +600,9 @@ class Parser {
           if (this.at('NAME') && this.peek(1).type==='OP' && this.peek(1).value==='=' ){
             const kname = this.advance().value; this.advance();
             kwargs.push({ name: kname, value: this.parseNamedExpr() });
+          } else if (this.atOp('**')){
+            this.advance();
+            kwargs.push({ name: null, value: this.parseNamedExpr() });
           } else if (this.atOp('*')){
             this.advance();
             args.push(N('Starred', { value: this.parseNamedExpr() }, e.line));
@@ -548,6 +611,7 @@ class Parser {
             if (this.atKw('for') && args.length===0 && kwargs.length===0){
               const gens = this.parseCompFor();
               args.push(N('GeneratorExp', { element: a, generators: gens }, a.line));
+              if (this.atOp(',')){ this.advance(); continue; }
               break;
             }
             args.push(a);
@@ -597,12 +661,17 @@ class Parser {
   parseAtom(){
     const t = this.cur();
     if (t.type === 'NUMBER'){ this.advance(); return N('Num', { value: t.value }, t.line); }
-    if (t.type === 'STRING'){
-      let val = t.value; this.advance();
-      while (this.at('STRING')){ val += this.cur().value; this.advance(); }
-      return N('Str', { value: val }, t.line);
+    if (t.type === 'STRING' || t.type === 'FSTRING'){
+      const parts = [];
+      while (this.at('STRING') || this.at('FSTRING')){
+        const s = this.advance();
+        if (s.type === 'STRING') parts.push({ type:'str', value: s.value });
+        else parts.push(...this.parseFString(s.value, s.line).parts);
+      }
+      if (parts.every(p => p.type === 'str')) return N('Str', { value: parts.map(p => p.value).join('') }, t.line);
+      return N('FString', { parts }, t.line);
     }
-    if (t.type === 'FSTRING'){ this.advance(); return this.parseFString(t.value, t.line); }
+    if (this.atOp('...')){ this.advance(); return N('Const', { value: null }, t.line); }
     if (t.type === 'NAME'){ this.advance(); return N('Name', { id: t.value }, t.line); }
     if (t.type === 'KEYWORD'){
       if (t.value === 'True'){ this.advance(); return N('Const', { value: true }, t.line); }
@@ -614,6 +683,7 @@ class Parser {
     if (this.atOp('(')){
       this.advance();
       if (this.atOp(')')){ this.advance(); return N('Tuple', { items: [] }, t.line); }
+      if (this.atKw('yield')){ const y = this.parseYield(); this.expect('OP', ')'); return y; }
       const first = this.parseNamedExprOrStar();
       if (this.atKw('for')){
         const comp = this.parseCompFor();
@@ -700,7 +770,7 @@ class Parser {
       this.advance();
       return N('Starred', { value: this.parseOr() }, t.line);
     }
-    throw new ParseError(`Unexpected token ${t.type} '${t.value}' on line ${t.line+1}`, t.line);
+    throw new ParseError(`Unexpected ${tokName(t.type, t.value)} on line ${t.line+1}`, t.line, t.col);
   }
 
   parseNamedExprOrStar(){
@@ -740,10 +810,17 @@ class Parser {
         let fmtSpec = '';
         const colonIdx = findTopColon(bang);
         if (colonIdx >= 0){ fmtSpec = bang.slice(colonIdx+1); bang = bang.slice(0, colonIdx); }
-        const toks = tokenize(bang + '\n');
+        let conv = '';
+        const cm = /!([rsa])$/.exec(bang); if (cm){ conv = cm[1]; bang = bang.slice(0, -2); }
+        let debug = '';
+        if (/[^=!<>]=\s*$/.test(bang)){ debug = bang; bang = bang.replace(/=\s*$/, ''); }
+        const toks = tokenize('(' + bang + ')\n');
+        for (const tk of toks) tk.line = line;
+        if (debug) parts.push({ type:'str', value: debug });
+        if (debug && !conv && !fmtSpec) conv = 'r';
         const p = new Parser(toks);
         const exprNode = p.parseNamedExpr();
-        parts.push({ type:'expr', node: exprNode, fmt: fmtSpec });
+        parts.push({ type:'expr', node: exprNode, conv, fmt: fmtSpec ? this.parseFString(fmtSpec, line) : null });
         i = j+1;
         continue;
       }
@@ -755,9 +832,11 @@ class Parser {
 }
 
 function findTopColon(s){
-  let depth = 0;
+  let depth = 0, q = null;
   for (let i=0;i<s.length;i++){
     const c = s[i];
+    if (q){ if (c === q) q = null; continue; }
+    if (c === '"' || c === "'"){ q = c; continue; }
     if ('([{'.includes(c)) depth++;
     else if (')]}'.includes(c)) depth--;
     else if (c === ':' && depth === 0) return i;
@@ -765,7 +844,7 @@ function findTopColon(s){
   return -1;
 }
 function unescapeFStr(s){
-  return s.replace(/\\n/g,'\n').replace(/\\t/g,'\t');
+  return s.replace(/\\(.)/g, (m, c) => ({ n:'\n', t:'\t', r:'\r', '0':'\0' }[c] || (/['"\\]/.test(c) ? c : m)));
 }
 
 function parse(source){
@@ -776,4 +855,5 @@ function parse(source){
 
 const exportObj = { parse, Parser, ParseError };
 if (typeof module !== 'undefined') module.exports = exportObj;
-else window.PyParser = exportObj;
+else self.PyParser = exportObj;
+})();

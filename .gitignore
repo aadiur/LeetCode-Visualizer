@@ -12,6 +12,7 @@ node_modules/
 npm-debug.log*
 
 # Packed extension artifacts
+dist/
 *.zip
 *.crx
 *.pem

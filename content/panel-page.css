@@ -1,0 +1,15 @@
+body{display:flex;flex-direction:column;height:100vh;overflow:hidden;background:var(--surface)}
+.p-top{display:flex;align-items:center;gap:6px;padding:7px 10px 7px 14px;border-bottom:1px solid var(--line);flex:none}
+.p-top .brand{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.note{padding:7px 14px;background:var(--mark-soft);border-bottom:1px solid var(--line);flex:none}
+.note.is-fail{background:var(--bad-bg)}
+.note select{padding:3px 6px}
+.p-src{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);height:190px;flex:none;border-bottom:1px solid var(--line)}
+.p-src .code{height:100%;min-height:0;font-size:12.5px}
+.p-src .input-box{border-top:0;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:8px 12px 10px}
+.p-src textarea{flex:1;min-height:0;resize:none;max-height:none}
+.p-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+#cases{padding:2px 5px;font-size:12.5px}
+.viz{flex:1;min-height:0;border-top:0}
+.viz .foot{height:104px}
+@media (max-width:520px){.p-src{grid-template-columns:1fr;height:270px;grid-template-rows:1fr 1fr}.p-src .input-box{border-left:0;border-top:1px solid var(--line)}}

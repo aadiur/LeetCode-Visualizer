@@ -1,0 +1,11 @@
+hello, world HELLO, WORLD 4 8 7 3 HeLLo, World dlroW ,olleH World ['Hello', 'World']
+['a', 'b', 'c'] x a ['a', 'b', '', 'c'] ['a', 'b c'] ['a.b', 'c'] a-b
+True True True True False True Hello World Abc AbC
+007 -007 a  | **a --ab- ('k', '=', 'v=w') True True
+97 b "it's" 'a"b' 'n\n' a	b \d concat É tab\n
+1-z-1    5 b True True [1, 'a', None, True]
+xxyyc abcd cba ['a', 'b', 'c'] ('a', 'b') ab
+x=5 'q'    10 {} nes 5 [0, 1, 2]
+line continued 3
+multi
+line x True True empty []

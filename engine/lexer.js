@@ -1,6 +1,8 @@
 "use strict";
+(function(){
 /* ===================== PYTHON LEXER ===================== */
 
+const { mkFloat } = typeof require !== 'undefined' ? require('./runtime.js') : self.PyRuntime;
 const KEYWORDS = new Set([
   'False','None','True','and','as','assert','async','await','break','class',
   'continue','def','del','elif','else','except','finally','for','from','global',
@@ -15,7 +17,7 @@ class Tok {
 }
 
 class LexError extends Error {
-  constructor(msg, line){ super(msg); this.line = line; this.name='LexError'; }
+  constructor(msg, line, col){ super(msg); this.line = line; this.col = col; this.name='LexError'; }
 }
 
 function tokenize(source){
@@ -25,14 +27,14 @@ function tokenize(source){
   const tokens = [];
   const indentStack = [0];
   let parenDepth = 0;
-  let lastLineHadContent = false;
+  let continued = false; // previous line ended with a backslash
 
   for (let ln = 0; ln < lines.length; ln++){
     let raw = lines[ln];
     let i = 0;
     const lineNo = ln; // 0-indexed
 
-    if (parenDepth === 0){
+    if (parenDepth === 0 && !continued){
       // compute indentation
       let indent = 0;
       while (i < raw.length && (raw[i] === ' ' || raw[i] === '\t')){
@@ -59,12 +61,13 @@ function tokenize(source){
     }
 
     // tokenize the rest of the line starting at i
-    let lineEmitted = false;
+    let lineEmitted = continued;
+    continued = false;
     while (i < raw.length){
       const ch = raw[i];
       if (ch === ' ' || ch === '\t'){ i++; continue; }
       if (ch === '#'){ break; } // rest of line is comment
-      if (ch === '\\' && i === raw.length-1){ i++; break; } // line continuation
+      if (ch === '\\' && raw.slice(i+1).trim() === ''){ continued = true; break; } // line continuation
       // string literal
       if (ch === '"' || ch === "'"){
         const quote = ch;
@@ -101,10 +104,11 @@ function tokenize(source){
           i++;
           let buf = '';
           while (i < raw.length && raw[i] !== quote){
+            if (raw[i] === '\\' && i+1 === raw.length && ln+1 < lines.length){ raw = lines[++ln]; i = 0; continue; }
             if (raw[i] === '\\' && i+1 < raw.length){ buf += unescapeChar(raw[i+1]); i += 2; continue; }
             buf += raw[i]; i++;
           }
-          if (i >= raw.length) throw new LexError(`Unterminated string on line ${lineNo+1}`, lineNo);
+          if (i >= raw.length) throw new LexError(`Unterminated string on line ${lineNo+1}`, lineNo, start);
           i++; // consume closing quote
           tokens.push(new Tok('STRING', buf, lineNo, start));
           lineEmitted = true;
@@ -153,21 +157,23 @@ function tokenize(source){
           if (raw[i]==='+'||raw[i]==='-') i++;
           while (i<raw.length && /[0-9_]/.test(raw[i])) i++;
         }
+        if (i === start+1 && raw[start] === '0' && /[xXoObB]/.test(raw[i]||'')){ i++; while (i < raw.length && /[0-9a-fA-F_]/.test(raw[i])) i++; isFloat = false; }
         // hex/oct/bin
         let text = raw.slice(start,i).replace(/_/g,'');
         let num;
         if (/^0[xX]/.test(text)) num = parseInt(text,16);
         else if (/^0[oO]/.test(text)) num = parseInt(text.slice(2),8);
         else if (/^0[bB]/.test(text)) num = parseInt(text.slice(2),2);
-        else num = isFloat ? parseFloat(text) : parseInt(text,10);
+        else num = isFloat ? mkFloat(parseFloat(text)) : parseInt(text,10);
+        if (typeof num === 'number' && !isFloat && !Number.isSafeInteger(num)) num = BigInt(text);
         tokens.push(new Tok('NUMBER', num, lineNo, start));
         lineEmitted = true;
         continue;
       }
       // identifier / keyword
-      if (/[A-Za-z_]/.test(ch)){
+      if (/[\p{L}_]/u.test(ch)){
         let start = i;
-        while (i < raw.length && /[A-Za-z0-9_]/.test(raw[i])) i++;
+        while (i < raw.length && /[\p{L}\p{N}_]/u.test(raw[i])) i++;
         const word = raw.slice(start,i);
         if (KEYWORDS.has(word)) tokens.push(new Tok('KEYWORD', word, lineNo, start));
         else tokens.push(new Tok('NAME', word, lineNo, start));
@@ -178,7 +184,7 @@ function tokenize(source){
       const three = raw.slice(i,i+3);
       const two = raw.slice(i,i+2);
       const OPS3 = ['**=','//=','>>=','<<=','...'];
-      const OPS2 = ['**','//','==','!=','<=','>=','->','+=','-=','*=','/=','%=','&=','|=','^=',':=' ];
+      const OPS2 = ['<<','>>','**','//','==','!=','<=','>=','->','+=','-=','*=','/=','%=','&=','|=','^=',':=' ];
       if (OPS3.includes(three)){ tokens.push(new Tok('OP', three, lineNo, i)); i+=3; lineEmitted=true; continue; }
       if (OPS2.includes(two)){ tokens.push(new Tok('OP', two, lineNo, i)); i+=2; lineEmitted=true; continue; }
       if ('()[]{}'.includes(ch)){
@@ -189,10 +195,10 @@ function tokenize(source){
       if (',:.;=+-*/%<>!&|^~@'.includes(ch)){
         tokens.push(new Tok('OP', ch, lineNo, i)); i++; lineEmitted=true; continue;
       }
-      // unknown char - skip it
-      i++;
+      if (ch === '\f' || ch === '\u00a0' || ch === '\ufeff'){ i++; continue; }
+      throw new LexError(`Unexpected character '${ch}' on line ${lineNo+1}, column ${i+1}`, lineNo, i);
     }
-    if (lineEmitted && parenDepth === 0){
+    if (lineEmitted && parenDepth === 0 && !continued){
       tokens.push(new Tok('NEWLINE', null, lineNo, raw.length));
     }
   }
@@ -220,4 +226,5 @@ function unescapeChar(c){
 
 const exportObjLexer = { tokenize, Tok, LexError, KEYWORDS };
 if (typeof module !== 'undefined') module.exports = exportObjLexer;
-else window.PyLexer = exportObjLexer;
+else self.PyLexer = exportObjLexer;
+})();

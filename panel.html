@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualizer</title>
+<link rel="stylesheet" href="engine/style.css">
+<link rel="stylesheet" href="content/panel-page.css">
+</head>
+<body>
+<header class="p-top">
+  <span class="brand" id="problem">Visualizer</span>
+  <button class="btn is-small" id="stop" type="button" hidden>Stop</button>
+  <button class="btn is-small" id="side" type="button">Move side</button>
+  <button class="btn is-small" id="collapse" type="button">Collapse</button>
+  <button class="btn is-small" id="close" type="button">Close</button>
+</header>
+<div class="note is-fail" id="fail" hidden><span id="failText"></span> <select id="failCase" aria-label="Failed testcase" hidden></select> <button class="btn is-small" id="jump" type="button">Jump to Failed Test</button></div>
+<div class="note" id="stale" hidden>Your code has changed since this run. <button class="btn is-small" id="refresh" type="button">Run the new code</button></div>
+<div class="p-src">
+  <div id="code"></div>
+  <div class="input-box">
+    <div class="input-head"><label for="input">Input</label><span class="src-tag" id="src" hidden></span><select id="cases" aria-label="Testcase" hidden></select></div>
+    <textarea id="input" rows="3" spellcheck="false" autocapitalize="off"></textarea>
+    <div class="p-actions"><button class="btn is-small is-primary" id="run" type="button">Run this input</button><button class="btn is-small" id="original" type="button" hidden>Back to selected testcase</button><button class="btn is-small" id="generate" type="button" hidden>Generate an example</button></div>
+  </div>
+</div>
+<section id="view" aria-label="Visualization"></section>
+<script src="engine/runtime.js"></script>
+<script src="engine/lexer.js"></script>
+<script src="engine/parser.js"></script>
+<script src="engine/trace.js"></script>
+<script src="engine/interpreter.js"></script>
+<script src="engine/input.js"></script>
+<script src="engine/python.js"></script>
+<script src="engine/clike-parser.js"></script>
+<script src="engine/clike-runtime.js"></script>
+<script src="engine/clike-exec.js"></script>
+<script src="engine/clike-typed.js"></script>
+<script src="engine/lang-cpp.js"></script>
+<script src="engine/lang-java.js"></script>
+<script src="engine/js-inspect.js"></script>
+<script src="engine/lang-js.js"></script>
+<script src="engine/detector.js"></script>
+<script src="engine/engine.js"></script>
+<script src="engine/runner.js"></script>
+<script src="engine/renderer.js"></script>
+<script src="engine/editor.js"></script>
+<script src="engine/view.js"></script>
+<script src="content/panel-page.js"></script>
+</body>
+</html>
