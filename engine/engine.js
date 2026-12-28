@@ -42,8 +42,9 @@ function execute(opts){
   try {
     s = lang.open(opts.code, Object.assign({ verify: opts.verify }, opts.limits));
     s.rec.record('START', 0, 'Program starts');
-    s.load();
-    if (given || (!s.drove() && !s.rec.out)) drive(s, opts, result, given);
+    // A program with its own main() reads the input itself.
+    const ranMain = s.load(given ? opts.input.text : null) === true;
+    if (!ranMain && (given || (!s.drove() && !s.rec.out))) drive(s, opts, result, given);
     if (!result.input) result.input = { text: '', source: 'program' };
     s.rec.record('END', s.rec.lastLine || 0, result.returned !== null ? `Finished. Result: ${result.returned}` : 'Finished');
     result.ok = true;
