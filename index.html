@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeetCode Visualizer: watch your solution run</title>
+<meta name="description" content="Step through your Python, C++, Java or JavaScript solution on a real testcase, and see its arrays, trees, graphs and call stack change. Free, open source, runs in your browser.">
+<link rel="icon" href="icons/icon32.png">
+<script>
+(function(){ var t; try { t = localStorage.getItem('viz-theme'); } catch (e){} document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); })();
+</script>
+<link rel="stylesheet" href="engine/style.css">
+<link rel="stylesheet" href="site/site.css">
+</head>
+<body>
+<header class="site-top wrap">
+  <a class="brand" href="index.html">LeetCode <mark>Visualizer</mark></a>
+  <a href="#leetcode">In LeetCode</a>
+  <a href="#languages">Languages</a>
+  <a href="#install">Install</a>
+  <a href="https://github.com/aadiur/LeetCode-Visualizer">GitHub</a>
+</header>
+<main>
+  <section class="hero wrap">
+    <h1>Watch your solution <mark>run</mark></h1>
+    <div>
+      <p>Paste your LeetCode code, give it a testcase, and step through every line, call and data structure. Python, C++, Java and JavaScript run in your browser, and your code stays there.</p>
+      <div class="cta"><a class="btn is-primary" href="leetcode-visualizer.html">Open the visualizer</a><a class="btn" href="#install">Add it to Chrome</a></div>
+    </div>
+  </section>
+  <div class="wrap">
+    <div class="demo">
+      <div class="demo-top" id="demoLangs"><a id="demoOpen" href="leetcode-visualizer.html">Edit this code</a></div>
+      <div class="demo-in"><div id="demoCode"></div><section id="demoView" aria-label="Number of Islands, running"></section></div>
+    </div>
+  </div>
+
+  <section class="sec wrap">
+    <h2>The picture comes from the code</h2>
+    <p class="lead">Nothing here is drawn per problem. The visualizer looks at how your program links and uses its data, so it works on code it has never seen. These are real runs. Drag a slider to step through one.</p>
+    <div class="figs" id="figs"></div>
+  </section>
+
+  <section class="sec wrap" id="leetcode">
+    <h2>In LeetCode, in the same tab</h2>
+    <div class="lc">
+      <figure><img src="site/panel.png" width="1440" height="1600" loading="lazy" alt="The visualizer panel replaying a failed Two Sum testcase, with the expected and actual output above the array and map"><figcaption>The extension’s panel, replaying a failed test.</figcaption></figure>
+      <dl>
+        <dt>Press Visualize Execution</dt><dd>The button sits next to Submit. It reads the code in the editor as it is now, unsaved edits included, and opens a panel beside it.</dd>
+        <dt>It uses the testcase you selected</dt><dd>Case 1, Case 2 or one you typed. Pick another case and the panel follows. If a testcase cannot be read, it says so and never makes one up.</dd>
+        <dt>Jump to the test that failed</dt><dd>After a wrong answer, runtime error or timeout, replay your code on that input next to the expected output. When LeetCode hides the input, you can paste it.</dd>
+        <dt>It stops runaway code</dt><dd>Code runs in a separate worker with limits on steps, time, depth and memory. You keep the steps recorded before the limit.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="languages">
+    <h2>Four languages, really executed</h2>
+    <p class="lead">Each has its own parser and runtime written for this project. They cover what LeetCode solutions use, not every corner of the language.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Language</th><th>Runs</th><th>Does not run</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Python</th><td>Classes, closures, generators, decorators, comprehensions, big integers, collections, heapq, bisect, itertools, functools, math</td><td>async code, third-party packages such as NumPy, files and network</td></tr>
+        <tr><th scope="row">C++</th><td>Classes, templates, pointers, references, lambdas, 32 and 64-bit overflow, the STL containers and algorithms</td><td>Threads, streams beyond simple input and output, goto, function pointers</td></tr>
+        <tr><th scope="row">Java</th><td>Classes, interfaces, generics, records, lambdas, streams, integer overflow, the java.util collections</td><td>Threads, reflection, files and network</td></tr>
+        <tr><th scope="row">JavaScript</th><td>Classes, closures, destructuring, Map, Set, BigInt, regular expressions, LeetCode’s priority queues</td><td>async code, generators, Proxy, Date, imported modules</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="sec wrap" id="install">
+    <h2>Add it to Chrome</h2>
+    <p class="lead">It is not in the Chrome Web Store, so you load it from a folder.</p>
+    <ol class="steps-ol">
+      <li><a href="https://github.com/aadiur/LeetCode-Visualizer/archive/refs/heads/main.zip">Download the project</a> and unzip it.</li>
+      <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
+      <li>Press Load unpacked and choose the folder that contains <code>manifest.json</code>.</li>
+      <li>Open a LeetCode problem, or reload one that is already open.</li>
+    </ol>
+    <div class="cta"><a class="btn is-primary" href="leetcode-visualizer.html">Or open the visualizer now</a></div>
+  </section>
+</main>
+<footer class="site-foot"><div class="wrap"><span>MIT licensed. Not affiliated with LeetCode.</span><a href="https://github.com/aadiur/LeetCode-Visualizer">Source code</a><a href="https://github.com/aadiur/LeetCode-Visualizer/issues">Report a problem</a></div></footer>
+<script defer src="engine/runtime.js"></script>
+<script defer src="engine/lexer.js"></script>
+<script defer src="engine/parser.js"></script>
+<script defer src="engine/trace.js"></script>
+<script defer src="engine/interpreter.js"></script>
+<script defer src="engine/input.js"></script>
+<script defer src="engine/python.js"></script>
+<script defer src="engine/clike-parser.js"></script>
+<script defer src="engine/clike-runtime.js"></script>
+<script defer src="engine/clike-exec.js"></script>
+<script defer src="engine/clike-typed.js"></script>
+<script defer src="engine/lang-cpp.js"></script>
+<script defer src="engine/lang-java.js"></script>
+<script defer src="engine/js-inspect.js"></script>
+<script defer src="engine/lang-js.js"></script>
+<script defer src="engine/detector.js"></script>
+<script defer src="engine/engine.js"></script>
+<script defer src="engine/runner.js"></script>
+<script defer src="engine/renderer.js"></script>
+<script defer src="engine/editor.js"></script>
+<script defer src="engine/view.js"></script>
+<script defer src="engine/examples.js"></script>
+<script defer src="site/site.js"></script>
+</body>
+</html>

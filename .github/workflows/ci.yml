@@ -20,14 +20,31 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Build standalone bundle
-        run: node build.js
+      - name: Check that leetcode-visualizer.html is built from the sources
+        run: node build.js --check
 
-      - name: Run interpreter regression suite
-        run: node tests/test_suite.js
+      - name: Engine, language and drawing tests
+        run: npm test
 
-      - name: Run DOM smoke test
-        run: node tests/dom_smoke_test.js
+      - name: Check the extension package
+        run: node pack.js
 
-      - name: Validate manifest.json
-        run: node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8')); console.log('manifest.json is valid JSON')"
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      - name: Install the browser test tools (not project dependencies)
+        run: |
+          npm install --no-save playwright monaco-editor@0.52.2
+          npx playwright install --with-deps chromium
+
+      - name: Standalone and landing pages
+        run: npm run test:page
+
+      - name: Extension on a stand-in LeetCode page
+        run: npm run test:extension

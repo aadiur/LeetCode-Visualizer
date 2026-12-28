@@ -3,7 +3,7 @@
    Needs playwright and monaco-editor (0.52): npm i --no-save playwright monaco-editor@0.52.2
    MONACO_DIR can point at an existing copy of monaco-editor. */
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
-const ROOT = path.join(__dirname, '..'), MONACO = process.env.MONACO_DIR || path.dirname(require.resolve('monaco-editor/package.json')), SHOTS = process.env.SHOTS;
+const ROOT = process.env.EXTENSION_DIR || path.join(__dirname, '..'), MONACO = process.env.MONACO_DIR || path.dirname(require.resolve('monaco-editor/package.json')), SHOTS = process.env.SHOTS;
 let pass = 0, fail = 0; const ok = (name, c, got) => { if (c) pass++; else { fail++; console.log('FAIL', name, got === undefined ? '' : JSON.stringify(got)); } };
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf', '.html': 'text/html' }, LABEL = '🎨 Visualize Execution';
 
@@ -55,9 +55,10 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf'
       await fresh(p); await v.locator('#input').fill('[["1"]]'); await v.locator('#run').click(); const s5 = await until(() => state(p)); ok('custom input in panel', s5 && s5.ret === '100' && s5.input.source === 'custom', s5);
       await fresh(p); await v.locator('#original').click(); const s6 = await until(() => state(p)); ok('back to selected case', s6 && s6.ret === '200' && s6.input.source === 'leetcode', s6);
       // dock
+      const settle = () => p.waitForTimeout(700); // Chrome ignores clicks on a frame that has just moved
       const box = () => p.locator('#lcv-host').boundingBox(), a = await box(); const g = await p.locator('.lcv-grip').boundingBox(); await p.mouse.move(g.x + 5, 400); await p.mouse.down(); await p.mouse.move(g.x - 200, 400, { steps: 4 }); await p.mouse.up(); const b = await box(); ok('resize', b.width < a.width - 150, [a, b]);
-      await v.locator('#collapse').click(); ok('collapse', await p.locator('.lcv-tab').isVisible() && !await p.locator('#lcv-host iframe').isVisible()); await p.locator('.lcv-tab').click(); ok('expand', await p.locator('#lcv-host iframe').isVisible());
-      await v.locator('#side').click(); ok('move side', !!await until(async () => (await box()).x > 400)); await v.locator('#close').click(); ok('close', !!await until(async () => await p.locator('#lcv-host').count() === 0) && await p.locator('#lcv-visualize').count() === 1);
+      await settle(); await v.locator('#collapse').click(); ok('collapse', !!await until(() => p.locator('.lcv-tab').isVisible(), 3000) && !await p.locator('#lcv-host iframe').isVisible(), [await p.locator('#lcv-host').getAttribute('class'), await p.locator('#lcv-host').getAttribute('data-side'), p.logs.slice(-6)]); await fresh(p); await p.locator('#console button', { hasText: 'Case 1' }).click(); ok('case change updates a collapsed panel without opening it', !!await until(async () => { const s = await state(p); return s && s.ret === '100'; }) && await p.locator('.lcv-tab').isVisible()); await p.locator('.lcv-tab').click({ timeout: 3000 }); ok('expand', await p.locator('#lcv-host iframe').isVisible());
+      await settle(); await v.locator('#side').click(); ok('move side', !!await until(async () => (await box()).x > 400)); await settle(); await v.locator('#close').click(); ok('close', !!await until(async () => await p.locator('#lcv-host').count() === 0) && await p.locator('#lcv-visualize').count() === 1);
       ok('A no extension errors', !p.errs.length, p.errs);
     },
     async navigation(){
@@ -106,6 +107,7 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf'
       // cancelling, and a page script that tries to drive the panel
       await p.evaluate(() => setLang('python', 'class Solution:\n    def f(self, nums, t):\n        x = 0\n        for i in range(10**9):\n            pass\n        return x')); await fresh(p); await p.locator('#lcv-visualize').dblclick().catch(() => {}); s = await until(() => state(p), 16000); ok('long run ends', s && s.err, s && s.err); ok('double click: one panel', await p.locator('#lcv-host').count() === 1);
       const u = await pf(p).evaluate(() => document.getElementById('input').value); await p.evaluate(() => { const f = document.querySelector('#lcv-host iframe'); f.contentWindow.postMessage({ to: 'lcv-panel', type: 'run', code: 'x', language: 'python' }, '*'); }); await p.waitForTimeout(150); ok('page messages ignored', await pf(p).evaluate(() => document.getElementById('input').value) === u);
+      await p.evaluate(() => setLang('python', 'class Solution:\n    def f(self, nums, t):\n        for i in range(3000):\n            t += 0\n        return t')); await p.evaluate(() => { cases = [['[1]', '5'], ['[1]', '7']]; sel = 0; mountCases(); }); await p.waitForTimeout(900); await fresh(p); await p.locator('#lcv-visualize').click(); await p.evaluate(() => { sel = 1; mountCases(); }); ok('case change during a run is not lost', !!await until(async () => { const s = await state(p); return s && s.ret === '7'; }));
       await p.evaluate(() => document.documentElement.classList.replace('light', 'dark')); ok('theme follows', !!await until(() => pf(p).evaluate(() => document.documentElement.dataset.theme === 'dark'))); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ext-dark.png') }); ok('A no extension errors (edges)', !p.errs.length, p.errs);
     },
   };

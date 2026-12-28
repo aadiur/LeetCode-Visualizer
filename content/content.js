@@ -10,8 +10,8 @@
   const alive = () => { try { return !!chrome.runtime.id; } catch (e){ return false; } };
 
   /* ---------- panel ---------- */
-  function openPanel(){
-    if (host) { host.classList.remove('is-collapsed'); return; }
+  function openPanel(keep){
+    if (host) { if (!keep) host.classList.remove('is-collapsed'); return; }
     host = document.createElement('div'); host.id = 'lcv-host'; host.dataset.side = pref('side') === 'right' ? 'right' : 'left';
     const w = parseFloat(pref('width')); if (w >= 20 && w <= 90) host.style.setProperty('--lcv-w', w + '%');
     const grip = document.createElement('div'); grip.className = 'lcv-grip'; grip.title = 'Drag to resize'; grip.tabIndex = 0; grip.setAttribute('role', 'separator'); grip.setAttribute('aria-label', 'Resize the visualizer'); grip.setAttribute('aria-orientation', 'vertical');
@@ -52,7 +52,7 @@
   // Reads the live code and hands everything to the panel, which runs it.
   async function visualize({ input = null, generate = false, failed = null, quiet = false }){
     if (busy) return; if (!alive()){ alertStale(); return; }
-    setState('loading'); openPanel(); const at = slug;
+    setState('loading'); openPanel(quiet); const at = slug;
     const ed = await A.readEditor(); if (at !== slug) return;
     const base = { type: 'run', problem: A.title(), theme: A.isDark() ? 'dark' : 'light', failure: describeFailure(), quiet };
     if (!ed.ok){ warn(ed.error, ed.why); setState('error'); send(Object.assign(base, { type: 'fail', message: ed.error, hint: 'Wait for the editor to finish loading, or click inside it, and try again.' })); return; }
@@ -99,7 +99,7 @@
     if (key !== failureKey){ failureKey = key; failure = f; if (f) log('failed testcase detected:', f.status, f.hidden ? '(input not shown)' : ''); send({ type: 'failure', failure: describeFailure() }); }
     placeButtons();
     if (host && mode === 'case'){ // the person picked another case, or edited it
-      const t = A.readTestcase(); if (t.ok && t.text !== lastCase){ lastCase = t.text; clearTimeout(caseTimer); caseTimer = setTimeout(() => { if (host && mode === 'case') visualize({ quiet: true }); }, 500); }
+      const t = A.readTestcase(); if (t.ok && t.text !== lastCase){ lastCase = t.text; clearTimeout(caseTimer); const follow = () => { if (!host || mode !== 'case') return; if (busy) caseTimer = setTimeout(follow, 200); else visualize({ quiet: true }); }; caseTimer = setTimeout(follow, 500); }
     }
   }
   const soon = () => { if (!scanTimer) scanTimer = setTimeout(scan, 120); };
