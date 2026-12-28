@@ -24,7 +24,7 @@ function open(source, opts){
   const interp = new Interpreter(opts);
   const ast = parse(source);
   const vars = interp.globals.vars;
-  if (!/^class\s+Node\b/m.test(source)) vars.set('Node', VI.nodeClass('Node', VI.NODE_FIELDS[VI.nodeVariety(source)]));
+  if (!ast.body.some(n => n.type === 'ClassDef' && n.name === 'Node')) vars.set('Node', VI.nodeClass('Node', VI.NODE_FIELDS[VI.nodeVariety(source)]));
   const preset = new Map(vars);
   const mine = v => v instanceof PyClass || v instanceof PyFunction;
   const defined = () => [...vars].filter(([k, v]) => mine(v) && preset.get(k) !== v);

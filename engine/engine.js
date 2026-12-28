@@ -50,7 +50,7 @@ function execute(opts){
     result.ok = true;
   } catch (e){
     result.error = describe(e, lang, s);
-    if (e instanceof LimitError) result.limit = e.limit;
+    result.limit = result.error.limit || null;
     if (s && e.__line === undefined && s.rec.events.length && !(e instanceof VI.InputError)){
       try { s.rec.record('ERROR', result.error.line || 0, `${result.error.type}: ${result.error.message}`); } catch (_){ /* state too large to capture; the last good step stays */ }
     }
@@ -96,8 +96,14 @@ function drive(s, opts, result, given){
   if (e.codec){ v = s.callEntry(Object.assign({}, e, { name: 'deserialize' }), [v]); result.returned = s.result(v); }
   else if (s.isVoid(e, v) && args.length){ result.returned = s.result(first); s.rec.out += s.text(first) + '\n'; return; } // in-place problems are judged on their first argument
   else result.returned = s.result(v);
+  if (result.returned === 'null' && returnsNode(opts.code, e.name)) result.returned = '[]'; // LeetCode prints an empty tree or list this way
   if (!s.isVoid(e, v)) s.interp.driver = s.interp.driver.concat([['result', v]]);
   s.rec.out += s.text(v) + '\n';
+}
+
+function returnsNode(code, name){
+  const N = '(?:TreeNode|ListNode|_?Node)', f = name.replace(/\$/g, '\\$&');
+  return new RegExp(`${N}\\s*\\*?\\s*\\*?\\s*${f}\\s*\\(|def\\s+${f}\\s*\\([\\s\\S]*?\\)\\s*->[^:\\n]*${N}|@returns?\\s*\\{[^}]*${N}[^}]*\\}(?:(?!\\*/)[\\s\\S])*\\*/\\s*(?:(?:var|let|const|function)\\s+)*${f}\\b`).test(code);
 }
 
 function describe(e, lang, s){
